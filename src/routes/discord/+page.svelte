@@ -11,6 +11,14 @@
 	let problem = $state<string | null>(null);
 
 	const room = $derived(connection?.state ?? null);
+	// The room turned this player away. The same condition the website's room
+	// page shows its "can't join" card on; without it the activity would sit on
+	// "Connecting…" for good.
+	const refusal = $derived(
+		connection?.status === 'closed' && connection.error
+			? (text.errors[connection.error.code] ?? connection.error.message)
+			: null
+	);
 
 	/**
 	 * Inside an activity Discord already knows who everyone is and which call
@@ -25,7 +33,7 @@
 		(async () => {
 			const clientId = publicEnv.PUBLIC_DISCORD_CLIENT_ID;
 			if (!clientId) {
-				problem = 'This build has no Discord client id, so the activity cannot start.';
+				problem = text.discord.noClientId;
 				return;
 			}
 
@@ -50,7 +58,7 @@
 				body: JSON.stringify({ code })
 			});
 			if (!response.ok) {
-				problem = 'Discord would not confirm who you are. Try relaunching the activity.';
+				problem = text.discord.authFailed;
 				return;
 			}
 			const session = (await response.json()) as {
@@ -69,7 +77,7 @@
 			live.connect();
 		})().catch((cause) => {
 			console.error('the activity could not start', cause);
-			problem = 'The activity could not start.';
+			problem = text.discord.couldNotStart;
 		});
 
 		return () => {
@@ -84,10 +92,10 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-{#if problem}
+{#if problem || refusal}
 	<Card>
 		<h1 class="wiki-heading text-2xl">{text.brand}</h1>
-		<p class="text-muted mt-2">{problem}</p>
+		<p class="text-muted mt-2">{problem ?? refusal}</p>
 	</Card>
 {:else if !room || !connection}
 	<Card>

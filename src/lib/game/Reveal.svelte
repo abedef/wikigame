@@ -17,12 +17,12 @@
 </script>
 
 <p class="text-lg font-bold">
-	{correct
-		? text.reveal.found(guesser?.name ?? '')
-		: text.reveal.missed(named?.name ?? '', reader?.name ?? '')}
+	{correct ? text.reveal.found(guesser?.name ?? '') : text.reveal.missed(named?.name ?? '')}
 </p>
 <p class="text-muted mt-1 text-sm">
-	{correct ? text.reveal.foundBody(reader?.name ?? '') : text.reveal.missedBody(named?.name ?? '')}
+	{correct
+		? text.reveal.foundBody(reader?.name ?? '')
+		: text.reveal.missedBody(named?.name ?? '', reader?.name ?? '')}
 </p>
 
 {#if article}
@@ -38,7 +38,12 @@
 			{lastRound ? text.reveal.seeFinalScores : text.reveal.nextRound((room?.round ?? 0) + 1)}
 		</Button>
 	</div>
-	<p class="text-muted mt-2 text-center text-sm">{text.reveal.takesChair(named?.name ?? '')}</p>
+	<!-- After the last round there is no next guesser to name. -->
+	{#if !lastRound}
+		<p class="text-muted mt-2 text-center text-sm">{text.reveal.takesChair(named?.name ?? '')}</p>
+	{/if}
 {:else}
-	<p class="text-muted mt-6 text-center text-sm">{text.reveal.waitingForHost(named?.name ?? '')}</p>
+	<p class="text-muted mt-6 text-center text-sm">
+		{lastRound ? text.reveal.waitingForFinal : text.reveal.waitingForHost(named?.name ?? '')}
+	</p>
 {/if}

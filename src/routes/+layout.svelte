@@ -1,5 +1,6 @@
 <script lang="ts">
 	import '../app.css';
+	import { page } from '$app/state';
 	import { provideMessages } from '$lib/i18n';
 
 	let { children, data } = $props();
@@ -10,12 +11,21 @@
 	// page rather than swapping strings under a live component tree.
 	// svelte-ignore state_referenced_locally
 	const t = provideMessages(data.locale);
+
+	// A game screen changes height as the round moves on, and centred it jumps
+	// about under the player's thumb. Anchored to the top it stays put, which is
+	// also where Wikipedia keeps a page. The front page and errors stay centred.
+	const playing = $derived(
+		!page.error && (page.route.id === '/room/[code]' || page.route.id === '/discord')
+	);
 </script>
 
 <!-- The padding keeps content clear of a phone's notch and home indicator when
      this is running as a Discord activity. -->
 <div
-	class="flex min-h-dvh flex-col items-center justify-center px-4 py-10"
+	class="flex min-h-dvh flex-col items-center px-4 py-10 {playing
+		? 'justify-start'
+		: 'justify-center'}"
 	style="padding-top: calc(2.5rem + var(--safe-top)); padding-bottom: calc(2.5rem + var(--safe-bottom)); padding-left: calc(1rem + var(--safe-left)); padding-right: calc(1rem + var(--safe-right));"
 >
 	<main class="w-full max-w-lg">

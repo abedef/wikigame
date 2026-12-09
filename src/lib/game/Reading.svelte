@@ -37,7 +37,9 @@
      is gone by the time it matters. The negative margins let the backing span
      the card's full width; they mirror its p-6 sm:p-8. -->
 <div class="bg-panel sticky top-0 z-10 -mx-6 mb-4 px-6 pt-2 pb-3 sm:-mx-8 sm:px-8">
-	<div class="flex items-baseline justify-between">
+	<!-- pr-10 on a phone: the fixed help button sits over the seconds once this
+	     is pinned to the top. From sm up the card's margin clears it. -->
+	<div class="flex items-baseline justify-between pr-10 sm:pr-0">
 		<span class="text-muted text-sm font-semibold tracking-widest uppercase"
 			>{text.reading.label}</span
 		>
@@ -68,7 +70,7 @@
 	-->
 	<button
 		type="button"
-		class="text-accent mt-4 cursor-pointer text-sm font-semibold underline underline-offset-4"
+		class="text-accent mt-2 cursor-pointer py-2 text-sm font-semibold underline underline-offset-4"
 		onclick={() => (expanded = !expanded)}
 	>
 		{expanded ? text.reading.closeFull : text.reading.openFull}

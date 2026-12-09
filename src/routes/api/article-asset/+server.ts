@@ -1,4 +1,5 @@
 import { env } from '$env/dynamic/private';
+import { isAllowedAsset } from '$lib/server/article-html';
 import { error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
@@ -12,14 +13,9 @@ const DEFAULT_USER_AGENT = 'CitationNeeded/0.1 (https://github.com/abedef/wikiga
  * somebody who has to describe it if the pictures are missing.
  *
  * The allowlist is the whole security story: this endpoint must never become a
- * way to make our worker fetch an arbitrary URL on someone's behalf.
+ * way to make our worker fetch an arbitrary URL on someone's behalf. It lives
+ * beside the rewriting in article-html.ts, so the two are changed together.
  */
-const ALLOWED_HOSTS = new Set([
-	'upload.wikimedia.org',
-	'meta.wikimedia.org',
-	'commons.wikimedia.org'
-]);
-
 export const GET: RequestHandler = async ({ url, setHeaders }) => {
 	const target = url.searchParams.get('u');
 	if (!target) throw error(400, 'No asset.');
@@ -30,7 +26,7 @@ export const GET: RequestHandler = async ({ url, setHeaders }) => {
 	} catch {
 		throw error(400, 'Not a URL.');
 	}
-	if (asset.protocol !== 'https:' || !ALLOWED_HOSTS.has(asset.hostname)) {
+	if (!isAllowedAsset(asset)) {
 		throw error(403, 'Not an allowed asset host.');
 	}
 
@@ -45,7 +41,9 @@ export const GET: RequestHandler = async ({ url, setHeaders }) => {
 
 	setHeaders({
 		'Content-Type': type,
-		'Cache-Control': 'public, max-age=86400, immutable'
+		'Cache-Control': 'public, max-age=86400, immutable',
+		// A copy of Wikimedia's picture, not ours to be found by.
+		'X-Robots-Tag': 'noindex'
 	});
 	return new Response(response.body);
 };

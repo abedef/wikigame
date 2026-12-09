@@ -31,10 +31,27 @@ export const actions: Actions = {
 		return { name };
 	},
 
-	join: async ({ request, locals }) => {
+	join: async ({ request, locals, platform }) => {
 		const form = await request.formData();
 		const code = normaliseRoomCode(String(form.get('code') ?? ''));
 		if (!code) return fail(400, { codeError: LOCALES[locals.locale].landing.badCode });
+
+		// A well-formed code with nobody in it is almost always a mistyped one, and
+		// sending its owner into an empty lobby would make them its host. A real
+		// lobby always has its host seated before anyone can read the code off
+		// their screen. There is no binding under `vite dev`, so nothing is checked
+		// there, and if the room cannot be asked the player is let through.
+		const rooms = platform?.env?.ROOM;
+		if (rooms) {
+			const occupied = await rooms
+				.getByName(code)
+				.isOccupied()
+				.catch(() => null);
+			if (occupied === false) {
+				return fail(404, { codeError: LOCALES[locals.locale].landing.noSuchRoom(code) });
+			}
+		}
+
 		redirect(303, `/room/${code}`);
 	},
 

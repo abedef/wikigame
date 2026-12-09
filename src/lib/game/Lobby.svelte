@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { t } from '$lib/i18n';
 	import Button from '$lib/Button.svelte';
 	import type { GameConnection } from '$lib/game-connection.svelte';
@@ -16,15 +17,19 @@
 
 	let renaming = $state(false);
 	let draftName = $state('');
+	let changeButton = $state<HTMLButtonElement | null>(null);
 
 	async function rename(event: SubmitEvent) {
 		event.preventDefault();
 		const name = draftName.trim();
 		renaming = false;
+		// The room needs to know now; the cookie needs to know for next time.
+		if (name) connection.send({ type: 'set-name', name });
+		// The field that had focus is gone; put focus back where they started.
+		await tick();
+		changeButton?.focus();
 		if (!name) return;
 
-		// The room needs to know now; the cookie needs to know for next time.
-		connection.send({ type: 'set-name', name });
 		await fetch('/api/name', {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
@@ -34,6 +39,21 @@
 
 	function setSetting(key: keyof RoomSettings, value: number) {
 		connection.send({ type: 'set-settings', settings: { [key]: value } });
+	}
+
+	/**
+	 * Clamp here as well as on the server. When the clamped value is the one the
+	 * room already had, no new state comes back to redraw the field, and it
+	 * would go on showing a number that is not in force.
+	 */
+	function changeSetting(key: keyof RoomSettings, input: HTMLInputElement) {
+		const { min, max } = SETTING_LIMITS[key];
+		const raw = Number(input.value);
+		const value = Number.isFinite(raw)
+			? Math.min(max, Math.max(min, Math.round(raw)))
+			: (room?.settings[key] ?? min);
+		input.value = String(value);
+		setSetting(key, value);
 	}
 
 	const controls: { key: keyof RoomSettings; label: string; hint: string }[] = [
@@ -52,15 +72,17 @@
 			bind:value={draftName}
 			maxlength={MAX_NAME_LENGTH}
 			autofocus
-			class="border-line bg-surface focus-visible:outline-accent min-w-0 flex-1 rounded-xl border
+			class="border-line-strong bg-surface focus-visible:outline-accent min-w-0 flex-1 rounded-xl border
 				px-3 py-2 focus-visible:outline-2"
 		/>
 		<Button type="submit" variant="secondary">{text.landing.save}</Button>
 	</form>
 {:else}
+	<!-- The padding is a bigger target for a thumb; the margins take it back. -->
 	<button
 		type="button"
-		class="text-muted hover:text-ink mb-4 cursor-pointer text-sm underline underline-offset-4"
+		bind:this={changeButton}
+		class="text-muted hover:text-ink -mt-2 mb-2 cursor-pointer py-2 text-sm underline underline-offset-4"
 		onclick={() => {
 			draftName = me?.name ?? '';
 			renaming = true;
@@ -83,8 +105,8 @@
 					min={SETTING_LIMITS[control.key].min}
 					max={SETTING_LIMITS[control.key].max}
 					value={room?.settings[control.key]}
-					onchange={(event) => setSetting(control.key, Number(event.currentTarget.value))}
-					class="border-line bg-surface focus-visible:outline-accent w-20 shrink-0 rounded-xl border
+					onchange={(event) => changeSetting(control.key, event.currentTarget)}
+					class="border-line-strong bg-surface focus-visible:outline-accent w-20 shrink-0 rounded-xl border
 						px-3 py-2 text-center focus-visible:outline-2"
 				/>
 			</label>
@@ -116,12 +138,19 @@
 			<p class="text-muted text-center text-sm">
 				{present.length < MIN_PLAYERS
 					? text.lobby.waitingForPlayers(MIN_PLAYERS - present.length)
-					: text.lobby.waitingForReady}
+					: !me?.ready
+						? text.lobby.readyWhenYouAre
+						: text.lobby.waitingForReady}
 			</p>
 		{/if}
 	{:else}
+		<!-- When the tap everyone is waiting on is yours, say so. -->
 		<p class="text-muted text-center text-sm">
-			{canStart ? text.lobby.waitingForHost : text.lobby.waitingForReady}
+			{!me?.ready
+				? text.lobby.readyWhenYouAre
+				: canStart
+					? text.lobby.waitingForHost
+					: text.lobby.waitingForReady}
 		</p>
 	{/if}
 </div>

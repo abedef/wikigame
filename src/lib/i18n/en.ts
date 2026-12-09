@@ -7,7 +7,7 @@
  * just fill in its blanks, and a function lets them.
  */
 
-import { MIN_PLAYERS, type ErrorCode, type Stage } from '../protocol';
+import { MAX_PLAYERS, MIN_PLAYERS, SCORING, type ErrorCode, type Stage } from '../protocol';
 
 const plural = new Intl.PluralRules('en');
 const list = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -20,7 +20,7 @@ const list = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 const errors: Record<ErrorCode, string> = {
 	'bad-token': 'That sign-in is not valid. Reload the page.',
 	'room-full': 'That room is full.',
-	'game-in-progress': 'That game has already started.',
+	'game-in-progress': "That game is already under way. Try again once it's back in the lobby.",
 	'not-host': 'Only the host can do that.',
 	'not-guesser': 'Only the guesser can pick.',
 	'not-enough-players': `You need at least ${MIN_PLAYERS} players to start.`,
@@ -44,10 +44,24 @@ export const en = {
 			"Grab two or more friends and a way to talk to each other. Your goal is to convince everyone you've read a random Wikipedia article you may never have heard of in your life, so I hope you've got a good poker face. You'll pick the game up in about a",
 		needsLastWord: 'minute.',
 		// Opens with the tagline, so the card and the page say the same thing, then
-		// asks the question the page does not: read with nothing around it, this
-		// has to give a stranger a reason to click rather than only a description.
-		description:
-			'A social deduction game played with whatever Wikipedia throws at you. Can you bluff better than everyone else?',
+		// carries the facts a searcher filters on (how many can play, and that
+		// there is nothing to install), and ends on the question the page does not
+		// ask: read with nothing around it, this has to give a stranger a reason
+		// to click rather than only a description.
+		description: `A social deduction game played with whatever Wikipedia throws at you. For ${MIN_PLAYERS}–${MAX_PLAYERS} players, nothing to install. Can you bluff better than everyone else?`,
+		// The tab and the search result. The brand alone says nothing to someone
+		// who has not heard of it.
+		homeTitle: '[citation needed] — a Wikipedia bluffing party game',
+		// For anywhere the brackets would read as markup rather than a name.
+		plainName: 'Citation Needed',
+		// What og.png says, for anyone who cannot see it.
+		imageAlt: '[citation needed]: a bluffing game played with random Wikipedia articles',
+		// Open Graph wants a language and a territory, not a bare language code.
+		ogLocale: 'en_US',
+		// The card an invite link unfurls into in a group chat.
+		inviteTitle: "You're invited to a game of [citation needed]",
+		inviteDescription: (code: string) =>
+			`An invitation to room ${code}. A social deduction game played with whatever Wikipedia throws at you. Open the link to join; there is nothing to install.`,
 		roomTitle: (code: string) => `Room ${code} — [citation needed]`,
 		disclaimer:
 			'Not affiliated with or endorsed by the Wikimedia Foundation. Wikipedia is a registered trademark of the Wikimedia Foundation.'
@@ -67,6 +81,8 @@ export const en = {
 		join: 'Join',
 		nameTooShort: 'Names need at least one character.',
 		badCode: 'Room codes are four letters and numbers.',
+		noSuchRoom: (code: string) =>
+			`Nobody is in room ${code}. Check the code with whoever is hosting.`,
 		serverSilent: 'The game server is not answering. Try again in a moment.'
 	},
 
@@ -101,7 +117,9 @@ export const en = {
 		connecting: 'Connecting…',
 		copyInvite: '[copy invite link]',
 		inviteCopied: '[link copied]',
+		shareInvite: '[share invite link]',
 		abandon: 'Abandon this round and deal again',
+		abandonConfirm: 'Press again to abandon this round',
 		helpTitle: 'What am I meant to be doing?',
 		helpNow: 'Right now',
 		helpRules: 'The game',
@@ -140,6 +158,7 @@ export const en = {
 				? 'One more player and you can start.'
 				: `${n} more players and you can start.`,
 		waitingForReady: 'Waiting for everyone to be ready.',
+		readyWhenYouAre: 'Press "I\'m ready" when you are.',
 		waitingForHost: 'Waiting for the host to start.'
 	},
 
@@ -162,11 +181,19 @@ export const en = {
 		redraw: (left: number) => `Redraw (${left} left)`,
 		noRedraws: 'No redraws left',
 		lockThisIn: 'Lock this in',
-		drawing: 'Getting you an article…'
+		drawing: 'Getting you an article…',
+		// Shown once the deal has taken long enough that something is wrong. The
+		// error itself is cleared by the next state message, so this is what
+		// stays on screen and says how to get out.
+		slowDealHost:
+			'Wikipedia is slow to answer. If nothing turns up, abandon the round below to deal again.',
+		slowDeal: (host: string) =>
+			`Wikipedia is slow to answer. If nothing turns up, ${host} can abandon the round and deal again.`
 	},
 
 	reading: {
-		label: 'Reading',
+		// Beside the countdown, which stays pinned once the heading has scrolled away.
+		label: 'Time left',
 		secondsLeft: (seconds: number) => `${seconds}s`,
 		yoursLead: "Here's your article. Read it!",
 		yoursBody:
@@ -194,19 +221,24 @@ export const en = {
 			'Lucky you, this is the one you read! Convince the guesser it was you and you both score. Careful though, everyone else is listening and will happily repeat whatever you say.',
 		blufferBody:
 			'You read a completely different article. Bad luck! Convince the guesser it was you who read this one anyway. Fool them and you get the points.',
-		waitingFor: (name: string) => `${name} is deciding.`
+		waitingFor: (name: string) => `${name} is deciding.`,
+		guesserAway: (name: string) =>
+			`${name} is away. If they don't come back, the host can abandon this round and deal again.`,
+		guesserAwayHost: (name: string) =>
+			`${name} is away. If they don't come back, abandon the round below to deal again.`
 	},
 
 	reveal: {
 		found: (guesser: string) => `${guesser} got it!`,
-		missed: (named: string, reader: string) =>
-			`${named} had them fooled. ${reader} was the one who actually read it.`,
+		missed: (named: string) => `${named} had them fooled!`,
 		foundBody: (reader: string) => `${reader} really did read it, and they both score.`,
-		missedBody: (named: string) => `${named} never read it and got away with it. Points to them!`,
+		missedBody: (named: string, reader: string) =>
+			`${reader} was the one who actually read it. ${SCORING.bluffSucceeded} points to ${named}.`,
 		nextRound: (round: number) => `Start round ${round}`,
 		seeFinalScores: 'See the final scores',
 		takesChair: (name: string) => `${name} is the guesser next.`,
-		waitingForHost: (name: string) => `${name} is the guesser next. Waiting for the host.`
+		waitingForHost: (name: string) => `${name} is the guesser next. Waiting for the host.`,
+		waitingForFinal: 'That was the last round. Waiting for the host.'
 	},
 
 	scoring: [
@@ -218,7 +250,8 @@ export const en = {
 	finished: {
 		wins: (name: string) => `${name} wins`,
 		tie: (names: string[]) => `${list.format(names)} tie`,
-		playAgain: 'Play again'
+		playAgain: 'Play again',
+		waitingForHost: 'Waiting for the host to start another game.'
 	},
 
 	players: {
@@ -236,6 +269,22 @@ export const en = {
 		pick: '[pick]',
 		reading: 'Reading',
 		doneReading: 'Done'
+	},
+
+	errorPage: {
+		title: (heading: string) => `${heading} — [citation needed]`,
+		notFoundHeading: 'Page not found',
+		notFoundBody:
+			"There's nothing at this address. If someone gave you a room code, type it in on the front page.",
+		notARoom: 'That is not a room code. Room codes are four letters and numbers.',
+		otherHeading: 'Something went wrong',
+		otherBody: 'This page could not be loaded. Try again in a moment.'
+	},
+
+	discord: {
+		noClientId: 'This build has no Discord client id, so the activity cannot start.',
+		authFailed: 'Discord would not confirm who you are. Try relaunching the activity.',
+		couldNotStart: 'The activity could not start. Close it and launch it again.'
 	},
 
 	errors

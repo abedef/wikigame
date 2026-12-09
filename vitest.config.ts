@@ -3,15 +3,22 @@ import { defineConfig } from 'vitest/config';
 
 /** Increments so every draw is a distinguishable article. */
 let drawn = 0;
+/** How long each draw takes. Tests set it through http://stub.control/?delay=N to open race windows. */
+let delayMs = 0;
 
 /**
  * Everything the worker fetches goes through here, so the tests never touch the
  * network and a round is deterministic. Anything other than the Wikipedia
  * endpoint is refused rather than quietly allowed through.
  */
-function wikipediaStub(request: Request): Response {
+async function wikipediaStub(request: Request): Promise<Response> {
 	const url = new URL(request.url);
+	if (url.hostname === 'stub.control') {
+		delayMs = Number(url.searchParams.get('delay') ?? 0);
+		return new Response('ok');
+	}
 	if (url.hostname === 'en.wikipedia.org' && url.pathname.endsWith('/page/random/summary')) {
+		if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
 		drawn++;
 		return Response.json({
 			type: 'standard',

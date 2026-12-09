@@ -11,6 +11,23 @@
  * everybody else will be asked about.
  */
 
+/**
+ * Where the picture proxy may fetch from. The allowlist is the whole security
+ * story for /api/article-asset: that endpoint must never become a way to make
+ * our worker fetch an arbitrary URL on someone's behalf. thumb.wikimedia.org is
+ * where most of an article's pictures are served from.
+ */
+const ALLOWED_ASSET_HOSTS = new Set([
+	'upload.wikimedia.org',
+	'thumb.wikimedia.org',
+	'meta.wikimedia.org',
+	'commons.wikimedia.org'
+]);
+
+export function isAllowedAsset(url: URL): boolean {
+	return url.protocol === 'https:' && ALLOWED_ASSET_HOSTS.has(url.hostname);
+}
+
 const MOBILE_HTML = (language: string, title: string) =>
 	`https://${language}.wikipedia.org/api/rest_v1/page/mobile-html/${encodeURIComponent(title)}`;
 
@@ -28,7 +45,10 @@ const MOBILE_HTML = (language: string, title: string) =>
  */
 export function rewriteForReading(html: string, language: string): string {
 	const asset = (raw: string) => {
-		const absolute = raw.startsWith('//') ? `https:${raw}` : raw;
+		// The value comes out of an attribute, so it is still entity-encoded; left
+		// as it is, the upstream would be asked for a literal "&amp;".
+		const decoded = raw.replace(/&amp;/g, '&');
+		const absolute = decoded.startsWith('//') ? `https:${decoded}` : decoded;
 		return absolute.startsWith('https://')
 			? `/api/article-asset?u=${encodeURIComponent(absolute)}`
 			: raw;
@@ -36,6 +56,9 @@ export function rewriteForReading(html: string, language: string): string {
 
 	return (
 		html
+			// So the reader's browser and screen reader know what language the copy
+			// is in. Wikipedia's own document usually says; this covers it when not.
+			.replace(/<html\b(?![^>]*\blang=)/i, `<html lang="${language}"`)
 			.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
 			.replace(/<script\b[^>]*\/?>/gi, '')
 			// Their stylesheets, but fetched through us.

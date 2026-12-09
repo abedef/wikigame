@@ -26,7 +26,7 @@
 					? () => connection.send({ type: 'guess', playerId: player.id })
 					: undefined}
 				class="flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-2 text-left
-					{player.connected ? '' : 'opacity-45'}
+					{player.connected ? '' : 'opacity-70'}
 					{pickable && !isGuesser ? 'hover:border-accent active:bg-accent/10 cursor-pointer transition' : ''}
 					{isReader ? 'border-accent' : pickable && !isGuesser ? 'border-accent/50' : 'border-line'}"
 			>

@@ -37,6 +37,12 @@ const DEFAULT_USER_AGENT = 'CitationNeeded/0.1 (https://github.com/abedef/wikiga
  */
 const MIN_EXTRACT_LENGTH = 160;
 const ATTEMPTS = 6;
+/**
+ * How long one draw may take, all attempts together. Far beyond Wikipedia's
+ * usual latency; it is here so a request that never answers becomes an error
+ * the players are told about, rather than a round that waits forever.
+ */
+const DRAW_TIMEOUT_MS = 10_000;
 
 type SummaryResponse = {
 	type?: string;
@@ -57,13 +63,16 @@ type SummaryResponse = {
 export async function randomArticle(
 	userAgent = DEFAULT_USER_AGENT,
 	language = DEFAULT_ARTICLE_LANGUAGE,
-	origin?: string
+	origin?: string,
+	timeoutMs = DRAW_TIMEOUT_MS
 ): Promise<Article> {
 	let lastError: unknown = null;
+	const deadline = AbortSignal.timeout(timeoutMs);
 
 	for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
 		try {
 			const response = await fetch(randomSummaryUrl(language, origin), {
+				signal: deadline,
 				headers: { 'User-Agent': userAgent, Accept: 'application/json' },
 				// The random endpoint answers with a redirect to the drawn article, and
 				// every draw must be a fresh one.
@@ -88,6 +97,7 @@ export async function randomArticle(
 			};
 		} catch (error) {
 			lastError = error;
+			if (deadline.aborted) break;
 		}
 	}
 

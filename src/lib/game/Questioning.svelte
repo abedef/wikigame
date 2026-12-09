@@ -8,6 +8,7 @@
 
 	const text = t();
 	const room = $derived(connection.state);
+	const guesser = $derived(room?.players.find((player) => player.id === room?.guesserId) ?? null);
 </script>
 
 {#if room?.article}
@@ -25,9 +26,13 @@
 	<p class="text-muted mt-1 text-sm">
 		{connection.own.isReader ? text.questioning.readerBody : text.questioning.blufferBody}
 	</p>
+	<!-- Only the guesser can end this stage, so if they have gone, say how the
+	     table gets out of it. -->
 	<p class="text-muted mt-4 text-sm">
-		{text.questioning.waitingFor(
-			room?.players.find((player) => player.id === room?.guesserId)?.name ?? '…'
-		)}
+		{guesser && !guesser.connected
+			? connection.isHost
+				? text.questioning.guesserAwayHost(guesser.name)
+				: text.questioning.guesserAway(guesser.name)
+			: text.questioning.waitingFor(guesser?.name ?? '…')}
 	</p>
 {/if}

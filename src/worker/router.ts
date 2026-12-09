@@ -54,7 +54,7 @@ export async function handleApi(
 	}
 
 	// Reserve a room code. The room itself springs into being when its host
-	// actually connects, so a code nobody uses costs nothing.
+	// actually connects, and a code nobody uses is swept away shortly after.
 	if (url.pathname === '/api/rooms' && request.method === 'POST') {
 		const code = await reserveRoomCode(env.ROOM);
 		if (!code) return json({ error: 'Could not find a free room code.' }, { status: 503 }, cors);

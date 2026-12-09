@@ -63,11 +63,32 @@ function isPrintable(character: string): boolean {
 }
 
 /**
- * Names are shown to other players, so drop control characters, collapse
- * whitespace, and cap the length. Returns null if nothing usable is left.
+ * Characters that are invisible or that reorder the text around them: zero
+ * width spaces, direction marks and overrides, the byte-order mark, the soft
+ * hyphen and the combining grapheme joiner, and the blanks that Unicode files
+ * as letters or symbols (the Hangul fillers and the empty Braille cell), which
+ * would otherwise pass for something visible. In a player list they let a
+ * name hide, or turn the rest of its row backwards. The zero-width joiner is
+ * not among them, because it is what holds a combined emoji together. The
+ * grapheme joiner sits outside the brackets because it combines with
+ * whatever precedes it, and a character class cannot hold it cleanly.
+ */
+const INVISIBLE =
+	/[\u00ad\u115f\u1160\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u2800\u3164\ufeff\uffa0]|\u034f/g;
+
+/**
+ * Names are shown to other players, so drop control characters and invisible
+ * ones, collapse whitespace, and cap the length. Returns null if nothing anyone
+ * could see is left.
  */
 export function cleanName(input: string): string | null {
-	const name = Array.from(input).filter(isPrintable).join('').replace(/\s+/g, ' ').trim();
-	if (!name) return null;
-	return name.slice(0, MAX_NAME_LENGTH);
+	const name = Array.from(input.replace(INVISIBLE, ''))
+		.filter(isPrintable)
+		.join('')
+		.replace(/\s+/g, ' ')
+		.trim();
+	if (!/[\p{L}\p{N}\p{S}\p{P}]/u.test(name)) return null;
+	// Counted in characters rather than UTF-16 units, so the cap never leaves
+	// half an emoji on the end.
+	return Array.from(name).slice(0, MAX_NAME_LENGTH).join('').trim();
 }

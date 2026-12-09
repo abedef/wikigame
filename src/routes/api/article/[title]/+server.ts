@@ -41,7 +41,9 @@ export const GET: RequestHandler = async ({ params, url, setHeaders }) => {
 		'Referrer-Policy': 'no-referrer',
 		// Article text is stable enough to keep for a round, and this is fetched
 		// once per reader per round.
-		'Cache-Control': 'public, max-age=600'
+		'Cache-Control': 'public, max-age=600',
+		// A copy of Wikipedia's article. Search engines should find theirs, not ours.
+		'X-Robots-Tag': 'noindex'
 	});
 	return new Response(html);
 };

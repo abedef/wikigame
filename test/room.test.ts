@@ -1,4 +1,4 @@
-import { env } from 'cloudflare:test';
+import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import type { PrivateState, RoomState, ServerMessage } from '../src/lib/protocol';
 
@@ -313,5 +313,137 @@ describe('questioning and scoring', () => {
 		await waitFor(() => clients[0].state!.stage === 'lobby', 'a fresh lobby');
 		expect(clients[0].state!.players.every((p) => p.score === 0)).toBe(true);
 		expect(clients[0].state!.round).toBe(0);
+	});
+});
+
+/** Slows every draw from the stubbed Wikipedia, to open the windows a real one leaves. */
+const setDelay = (ms: number) => fetch(`http://stub.control/?delay=${ms}`);
+
+describe('a slow Wikipedia', () => {
+	it('keeps the article a player saw when they lock in while a redraw is in flight', async () => {
+		const clients = await lobby(nextCode());
+		send(clients[0], { type: 'start' });
+		await waitFor(() => clients[0].state!.stage === 'picking', 'picking');
+		const guessees = clients.filter((c) => c.id !== clients[0].state!.guesserId);
+		await waitFor(() => guessees.every((c) => !!c.own!.candidate), 'the deal');
+		const [player] = guessees;
+		const seen = player.own!.candidate!.title;
+		const left = player.own!.rerollsLeft;
+
+		try {
+			await setDelay(800);
+			send(player, { type: 'reroll' });
+			await tick(100);
+			send(player, { type: 'lock-in' });
+			await tick(1500);
+		} finally {
+			await setDelay(0);
+		}
+
+		expect(player.own!.lockedIn).toBe(true);
+		expect(player.own!.candidate!.title).toBe(seen);
+		// The redraw that came to nothing is not charged for.
+		expect(player.own!.rerollsLeft).toBe(left);
+	});
+
+	it('drops a deal that lands after the host abandoned the round', async () => {
+		const clients = await lobby(nextCode());
+		try {
+			await setDelay(800);
+			send(clients[0], { type: 'start' });
+			await waitFor(() => clients[0].state!.stage === 'picking', 'picking');
+			await tick(100);
+			send(clients[0], { type: 'abort-round' });
+			await tick(2500);
+		} finally {
+			await setDelay(0);
+		}
+
+		// The first deal arrives after the second began. Had it been kept, the new
+		// guesser would be holding an article from the round that was thrown away.
+		const guesser = clients.find((c) => c.id === clients[0].state!.guesserId)!;
+		expect(guesser.own!.candidate).toBeNull();
+	});
+});
+
+describe('a host who drops out', () => {
+	it('is still host if they are back within moments', async () => {
+		// On a phone, switching apps to send the invite can kill the socket.
+		const code = nextCode();
+		const [ada, brendan] = await lobby(code);
+		ada.socket.close();
+		await tick(50);
+		const back = await join(code, 'p1', 'Ada');
+
+		expect(back.state!.players.find((p) => p.isHost)?.id).toBe('p1');
+		expect(brendan.state!.players.find((p) => p.isHost)?.id).toBe('p1');
+	});
+
+	it('hands the room on once they have been gone a while, whatever the stage', async () => {
+		const code = nextCode();
+		const [ada, brendan] = await lobby(code);
+		send(ada, { type: 'start' });
+		await waitFor(() => brendan.state!.stage === 'picking', 'picking');
+
+		ada.socket.close();
+		await tick(50);
+		// Not yet: they may only have switched apps.
+		expect(brendan.state!.players.find((p) => p.isHost)?.id).toBe('p1');
+
+		const room = env.ROOM.getByName(code);
+		await runInDurableObject(room, (_instance, state) => {
+			state.storage.sql.exec(
+				'UPDATE players SET absent_since = ? WHERE id = ?',
+				Date.now() - 11_000,
+				'p1'
+			);
+		});
+		await runDurableObjectAlarm(room);
+
+		await waitFor(
+			() => brendan.state!.players.find((p) => p.isHost)?.id === 'p2',
+			'the room to pass to the next player'
+		);
+	});
+});
+
+describe('asking whether a room is in use', () => {
+	it('answers for a room with somebody in it, and leaves it alone', async () => {
+		const code = nextCode();
+		const ada = await join(code, 'p1', 'Ada');
+		expect(await env.ROOM.getByName(code).isOccupied()).toBe(true);
+		expect(ada.state!.players).toHaveLength(1);
+	});
+
+	it('does not leave an empty room behind for every code anyone asks about', async () => {
+		// Asking starts the object, and starting it creates its tables. Nothing
+		// else would ever erase them, because only the sweep does that and only a
+		// connection schedules the sweep.
+		const room = env.ROOM.getByName(nextCode());
+		expect(await room.isOccupied()).toBe(false);
+		await runInDurableObject(room, async (_instance, state) => {
+			expect(await state.storage.getAlarm()).not.toBeNull();
+		});
+
+		expect(await runDurableObjectAlarm(room)).toBe(true);
+		await runInDurableObject(room, (_instance, state) => {
+			const tables = state.storage.sql
+				.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '_cf_%'")
+				.toArray();
+			expect(tables).toEqual([]);
+		});
+	});
+
+	it('still seats a host who arrives after an empty room was swept', async () => {
+		// Hosting asks first and connects after, so a slow host can arrive at an
+		// object whose storage the sweep has just erased.
+		const code = nextCode();
+		const room = env.ROOM.getByName(code);
+		expect(await room.isOccupied()).toBe(false);
+		await runDurableObjectAlarm(room);
+
+		const ada = await join(code, 'p1', 'Ada');
+		expect(ada.errors).toEqual([]);
+		expect(ada.state!.players.map((p) => p.name)).toEqual(['Ada']);
 	});
 });

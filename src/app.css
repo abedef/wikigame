@@ -16,6 +16,9 @@
 	--muted: #54595d;
 	--line: #a2a9b1;
 	--line-soft: #c8ccd1;
+	/* Codex's border for things you type into: 3:1 or better against both
+	   backgrounds, where --line is not. */
+	--line-strong: #72777d;
 	--accent: #3366cc;
 	--accent-ink: #ffffff;
 	--visited: #6b4ba1;
@@ -29,6 +32,7 @@
 		--muted: #a2a9b1;
 		--line: #54595d;
 		--line-soft: #3c4145;
+		--line-strong: #72777d;
 		--accent: #7b9ae0;
 		--accent-ink: #101418;
 		--visited: #b5a3dd;
@@ -42,6 +46,7 @@
 	--color-muted: var(--muted);
 	--color-line: var(--line);
 	--color-line-soft: var(--line-soft);
+	--color-line-strong: var(--line-strong);
 	--color-accent: var(--accent);
 	--color-accent-ink: var(--accent-ink);
 	--color-visited: var(--visited);

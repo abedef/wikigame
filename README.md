@@ -52,22 +52,22 @@ the characters `I`, `O`, `U`, `0` and `1` so that codes can be read aloud withou
 Each round proceeds through four stages.
 
 1. **Picking.** Every guessee is dealt a random Wikipedia article, of which they are shown
-   only the title and Wikipedia's one-line description. A player may redraw a limited number
-   of times before settling on an article, but at no point during this stage may anyone read
-   the article itself. The guesser takes no part.
-2. **Reading.** One of the locked-in articles is selected at random. Its owner becomes the
-   reader and is shown the text; every other player, including the guesser, is shown only the
-   title. The reader may end the stage early once satisfied, and it otherwise expires on a
-   timer.
-3. **Questioning.** The guesser interrogates the table. Every guessee maintains that they
-   read the article. There is no time limit — the stage ends when the guesser names a player.
+   only the title. A player may redraw a limited number of times before settling on an
+   article. The guesser takes no part.
+2. **Reading.** One of the locked-in articles is secretly selected as the round's subject, but
+   nobody is told which. Every guessee is shown the text of their own article; the guesser is
+   shown nothing. The stage ends early once every connected guessee has declared themselves
+   finished, and otherwise expires on a timer.
+3. **Questioning.** The title of the selected article is announced. The guesser interrogates
+   the table. Every guessee maintains that they read the article. There is no time limit — the
+   stage ends when the guesser names a player.
 4. **Reveal.** The reader's identity and the full article text are published to everyone,
    points are awarded, and the player who was named becomes the guesser for the following
    round.
 
 Because the article is chosen from the pool _before_ anyone reads it, a player's redraws
-matter whether or not their own article is ultimately selected. Only one player ever reads,
-so no reading effort is wasted on an article that does not come up.
+matter whether or not their own article is ultimately selected. Since no guessee knows until
+the questioning whether theirs is the selected article, each must read as though it were.
 
 ### Scoring
 
@@ -106,11 +106,11 @@ constraint rather than a curation of subject matter.
 The host may adjust the following before a game begins. Settings are fixed for the duration
 of a game.
 
-| Setting      | Default | Range   | Effect                                     |
-| ------------ | ------- | ------- | ------------------------------------------ |
-| Rounds       | 5       | 1–20    | How many times the guesser's chair changes |
-| Redraws      | 8       | 0–30    | Redraws available to each player per round |
-| Reading time | 60s     | 15–180s | How long the reader has with the article   |
+| Setting      | Default | Range   | Effect                                      |
+| ------------ | ------- | ------- | ------------------------------------------- |
+| Rounds       | 5       | 1–20    | How many times the guesser's chair changes  |
+| Redraws      | 8       | 0–30    | Redraws available to each player per round  |
+| Reading time | 60s     | 15–180s | How long each player has with their article |
 
 A player who disconnects during the lobby forfeits their seat after a short grace period; a
 player who disconnects mid-game keeps it and may rejoin. The host may abandon a round that
@@ -137,7 +137,9 @@ The present implementation dates from 2026 and shares no history with any of the
 PocketBase backend with Cloudflare Durable Objects, moves all game logic to the server, and
 completes the round loop. The rules described above were settled during that rewrite; earlier
 drafts had every player read a different article, which left all but one player's reading
-effort unused, and left the reader's alignment unspecified.
+effort unused, and left the reader's alignment unspecified. A later revision returned to every
+guessee reading their own article, with the subject withheld until the questioning, so that no
+guessee can tell from the reading stage whether theirs is the article in question.
 
 The game was renamed from _Lie to Me: The Bull$#!&^ing Game_ to **[citation needed]** in
 September 2026 and moved to citationneededgame.com. The interface was restyled after

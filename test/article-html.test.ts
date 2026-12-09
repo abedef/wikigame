@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rewriteForReading } from '../src/lib/server/article-html';
+import { isAllowedAsset, rewriteForReading } from '../src/lib/server/article-html';
 
 const wrap = (body: string) => `<html><head></head><body>${body}</body></html>`;
 
@@ -53,5 +53,38 @@ describe('the in-game copy of an article', () => {
 		const article =
 			'<h2>History</h2><p>A village.</p><table class="infobox"><tr><td>1938</td></tr></table>';
 		expect(rewriteForReading(wrap(article), 'en')).toContain(article);
+	});
+
+	it('decodes &amp; in a picture URL once, so the upstream gets the URL it sent', () => {
+		const out = rewriteForReading(
+			wrap('<img src="//upload.wikimedia.org/a.png?x=1&amp;utm_campaign=y">'),
+			'en'
+		);
+		expect(out).toContain('%26utm_campaign');
+		expect(out).not.toContain('amp%3B');
+	});
+
+	it('marks the document with the language it is written in', () => {
+		expect(rewriteForReading(wrap('<p>Bonjour</p>'), 'fr')).toContain('<html lang="fr"');
+		// One Wikipedia already set is left alone.
+		const own = rewriteForReading('<html lang="de"><head></head><body></body></html>', 'fr');
+		expect(own).toContain('<html lang="de"');
+		expect(own).not.toContain('lang="fr"');
+	});
+});
+
+describe('the picture proxy allowlist', () => {
+	it("lets Wikimedia's thumbnail host through, which serves most article pictures", () => {
+		expect(
+			isAllowedAsset(
+				new URL('https://thumb.wikimedia.org/wikipedia/commons/thumb/a/b/x.jpg/250px-x.jpg')
+			)
+		).toBe(true);
+		expect(isAllowedAsset(new URL('https://upload.wikimedia.org/x.png'))).toBe(true);
+	});
+
+	it('refuses anywhere else, and anything not over https', () => {
+		expect(isAllowedAsset(new URL('https://evil.example/x.png'))).toBe(false);
+		expect(isAllowedAsset(new URL('http://upload.wikimedia.org/x.png'))).toBe(false);
 	});
 });

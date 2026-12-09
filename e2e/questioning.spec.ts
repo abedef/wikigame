@@ -91,13 +91,20 @@ test('the help dialog says what this player should be doing now', async ({ page,
 	await playUntilGuessing(page);
 
 	await page.getByRole('button', { name: 'What am I meant to be doing?' }).click();
-	const dialog = page.getByRole('dialog');
+	// Named, so a screen reader announces what it is, and opened at the top.
+	const dialog = page.getByRole('dialog', { name: 'What am I meant to be doing?' });
 	await expect(dialog).toBeVisible();
+	expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
 	// Guidance for the stage we are actually in, not a generic rules dump.
 	await expect(dialog).toContainText('Right now');
 	await expect(dialog).toContainText('Only one of them actually read this article');
 	await expect(dialog).toContainText('2 points');
 
+	// Read to the bottom and closed, it opens at the top again next time.
+	await dialog.evaluate((d) => d.scrollTo(0, d.scrollHeight));
 	await dialog.getByRole('button', { name: 'Got it' }).click();
 	await expect(dialog).toBeHidden();
+	await page.getByRole('button', { name: 'What am I meant to be doing?' }).click();
+	await expect(dialog).toBeVisible();
+	expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
 });

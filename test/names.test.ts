@@ -6,6 +6,16 @@ import { MAX_NAME_LENGTH } from '../src/lib/protocol';
 const ESCAPE = String.fromCharCode(27);
 const NEWLINE = String.fromCharCode(10);
 const E_ACUTE = String.fromCharCode(233);
+const GRIN = String.fromCodePoint(0x1f600);
+const WOMAN = String.fromCodePoint(0x1f469);
+const LAPTOP = String.fromCodePoint(0x1f4bb);
+const ZWJ = String.fromCharCode(0x200d);
+const ZWSP = String.fromCharCode(0x200b);
+const RIGHT_TO_LEFT_OVERRIDE = String.fromCharCode(0x202e);
+/** Letters and symbols by category that nonetheless draw nothing. */
+const BLANKS = [0x115f, 0x1160, 0x3164, 0xffa0, 0x2800, 0x180e, 0x034f, 0x00ad].map((code) =>
+	String.fromCharCode(code)
+);
 
 describe('names', () => {
 	it('generates something readable', () => {
@@ -36,5 +46,37 @@ describe('names', () => {
 		expect(cleanName('')).toBeNull();
 		expect(cleanName('   ')).toBeNull();
 		expect(cleanName(ESCAPE)).toBeNull();
+	});
+
+	it('caps the length without cutting a character in half', () => {
+		// slice() counts UTF-16 units, and would leave half an emoji at the end.
+		// Compared as a boolean because a lone surrogate in a failure message
+		// breaks the test runner's own reporting.
+		const expected = 'a'.repeat(MAX_NAME_LENGTH - 1) + GRIN;
+		const name = cleanName('a'.repeat(MAX_NAME_LENGTH - 1) + GRIN + GRIN);
+		expect(name?.length).toBe(expected.length);
+		expect(name === expected).toBe(true);
+	});
+
+	it('drops characters that reorder or hide the text around them', () => {
+		// A name that flips the rest of a player row backwards.
+		expect(cleanName(`${RIGHT_TO_LEFT_OVERRIDE}evil`)).toBe('evil');
+		// And one made of nothing a person can see.
+		expect(cleanName(ZWSP + ZWSP)).toBeNull();
+	});
+
+	it('rejects a name made of blank letters', () => {
+		// The Hangul fillers count as letters and the blank Braille cell as a
+		// symbol, so they pass for something visible unless they are named.
+		for (const blank of BLANKS) {
+			expect(cleanName(blank + blank), `U+${blank.charCodeAt(0).toString(16)}`).toBeNull();
+		}
+		expect(cleanName(BLANKS.join(''))).toBeNull();
+		expect(cleanName(`${BLANKS[2]}Ada`)).toBe('Ada');
+	});
+
+	it('keeps emoji that are joined together', () => {
+		const coder = `${WOMAN}${ZWJ}${LAPTOP} Ada`;
+		expect(cleanName(coder)).toBe(coder);
 	});
 });

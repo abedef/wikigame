@@ -48,6 +48,14 @@ const LOBBY_GRACE_MS = 30_000;
 const ABANDONED_MS = 60 * 60 * 1000;
 /** The longest the housekeeping alarm will sleep. */
 const SWEEP_INTERVAL_MS = 15_000;
+/**
+ * How long a host who has dropped keeps the room before it passes on. On a
+ * phone, switching apps to send the invite can kill the socket, and losing the
+ * room over that is a surprise nobody can undo. The sweep hands it on after
+ * this, so a host who has really gone is replaced within about
+ * HOST_GRACE_MS + SWEEP_INTERVAL_MS.
+ */
+const HOST_GRACE_MS = 10_000;
 
 /**
  * One instance of this object per room, addressed by room code.
@@ -61,7 +69,8 @@ const SWEEP_INTERVAL_MS = 15_000;
  * The one exception to that serialisation is fetching from Wikipedia: an
  * external request lets other messages interleave. Every path that awaits one
  * re-checks `generation()` afterwards and discards its result if the round has
- * moved on in the meantime.
+ * moved on in the meantime — including a round that was abandoned and dealt
+ * again, which keeps the same stage and round number but not the same deal.
  */
 export class Room extends DurableObject<Env> {
 	constructor(ctx: DurableObjectState, env: Env) {
@@ -135,9 +144,12 @@ export class Room extends DurableObject<Env> {
 	/**
 	 * A token for "the round as it stands now". Anything that awaits an external
 	 * request compares this before and after, and drops its result if it changed.
+	 * The deal counter is in it because abandoning a round deals again without
+	 * changing the stage or the round number, and a slow first deal landing on
+	 * the second would hand the new round articles from the old one.
 	 */
 	private generation(): string {
-		return `${this.stage}:${this.readMeta<number>('round', 0)}`;
+		return `${this.stage}:${this.readMeta<number>('round', 0)}:${this.readMeta<number>('deal', 0)}`;
 	}
 
 	private players(): PlayerRow[] {
@@ -192,7 +204,10 @@ export class Room extends DurableObject<Env> {
 		}
 	}
 
-	/** If the host has gone, hand the room to the longest-standing player still here. */
+	/**
+	 * If the host has gone, hand the room to the longest-standing player still
+	 * here, once they have been gone longer than HOST_GRACE_MS.
+	 */
 	private ensureHost(excluding?: WebSocket): void {
 		const players = this.players();
 		if (players.length === 0) return;
@@ -200,6 +215,9 @@ export class Room extends DurableObject<Env> {
 		const connected = this.connectedIds(excluding);
 		const host = players.find((player) => player.is_host === 1);
 		if (host && connected.has(host.id)) return;
+		if (host && host.absent_since !== null && Date.now() - host.absent_since < HOST_GRACE_MS) {
+			return;
+		}
 
 		const heir = players.find((player) => connected.has(player.id)) ?? players[0];
 		this.ctx.storage.sql.exec('UPDATE players SET is_host = 0 WHERE is_host = 1');
@@ -280,6 +298,24 @@ export class Room extends DurableObject<Env> {
 		return this.snapshot();
 	}
 
+	/**
+	 * Whether anybody is seated here: asked when hosting, to find a free code,
+	 * and when joining, to turn away a mistyped one.
+	 *
+	 * Asking starts this object, and starting it creates its tables, so a room
+	 * nobody is in is left with the sweep scheduled. Otherwise every code anybody
+	 * ever asked about would be stored for good, since only the sweep erases a
+	 * room and only a connection would have scheduled it.
+	 */
+	async isOccupied(): Promise<boolean> {
+		this.migrate();
+		if (this.players().length > 0) return true;
+		if (this.ctx.getWebSockets().length === 0 && (await this.ctx.storage.getAlarm()) === null) {
+			await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+		}
+		return false;
+	}
+
 	private send(socket: WebSocket, message: ServerMessage): void {
 		try {
 			socket.send(JSON.stringify(message));
@@ -358,6 +394,10 @@ export class Room extends DurableObject<Env> {
 		const playerId = url.searchParams.get('pid');
 		const code = url.searchParams.get('code');
 		if (!playerId || !code) return new Response('missing pid or code', { status: 400 });
+
+		// The sweep erases an empty room's tables but can leave this instance
+		// running, and the constructor that made them will not run again.
+		this.migrate();
 
 		const pair = new WebSocketPair();
 		const server = pair[1];
@@ -511,6 +551,7 @@ export class Room extends DurableObject<Env> {
 	 * one they would be willing to be caught holding.
 	 */
 	private async beginPicking(): Promise<void> {
+		this.writeMeta('deal', this.readMeta<number>('deal', 0) + 1);
 		this.writeMeta('stage', 'picking' satisfies Stage);
 		this.writeMeta('article', null);
 		this.writeMeta('reader_id', null);
@@ -537,6 +578,9 @@ export class Room extends DurableObject<Env> {
 			);
 		} catch (error) {
 			console.error('could not deal articles', error);
+			// A failure from a deal that has since been replaced says nothing about
+			// the round now on the table.
+			if (this.generation() !== generation) return;
 			return this.broadcastError(
 				'wikipedia-unavailable',
 				'Wikipedia is not answering. The host can abandon the round and try again.'
@@ -594,6 +638,17 @@ export class Room extends DurableObject<Env> {
 			);
 		}
 		if (this.generation() !== generation) return;
+		// They locked in while this was in flight, so what they settled on is the
+		// article they could see. Swapping it now would have them read something
+		// they never chose; the redraw came to nothing, so it is not charged.
+		if (this.player(playerId)?.locked_in === 1) {
+			this.ctx.storage.sql.exec(
+				'UPDATE players SET rerolls_used = MAX(0, rerolls_used - 1) WHERE id = ?',
+				playerId
+			);
+			this.broadcast();
+			return;
+		}
 
 		this.ctx.storage.sql.exec(
 			'UPDATE players SET candidate = ? WHERE id = ?',
@@ -789,7 +844,8 @@ export class Room extends DurableObject<Env> {
 
 	/**
 	 * Ends the reading stage on time, drops players who left the lobby and never
-	 * came back, and erases rooms nobody has been in for an hour.
+	 * came back, passes on the room of a host who has gone, and erases rooms
+	 * nobody has been in for an hour.
 	 */
 	override async alarm(): Promise<void> {
 		const now = Date.now();
@@ -803,8 +859,10 @@ export class Room extends DurableObject<Env> {
 				'DELETE FROM players WHERE absent_since IS NOT NULL AND absent_since < ?',
 				now - LOBBY_GRACE_MS
 			);
-			this.ensureHost();
 		}
+		// In every stage, not just the lobby: a host's grace runs out mid-round
+		// too, and the round's only way out is a control only the host has.
+		this.ensureHost();
 
 		const live = this.ctx.getWebSockets().length > 0;
 		const players = this.players();
