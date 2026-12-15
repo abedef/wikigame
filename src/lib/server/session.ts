@@ -24,43 +24,53 @@ function secret(): string {
 	return env.SESSION_SECRET;
 }
 
-const cookieOptions = {
-	path: '/',
-	httpOnly: false,
-	sameSite: 'lax',
-	secure: !dev,
-	maxAge: A_YEAR
-} as const;
+function cookieOptions(secure: boolean) {
+	return {
+		path: '/',
+		httpOnly: true,
+		sameSite: 'lax',
+		secure,
+		maxAge: A_YEAR
+	} as const;
+}
+
+export function isSecureRequest(url: URL): boolean {
+	return (
+		url.protocol === 'https:' ||
+		(!dev && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1')
+	);
+}
 
 /**
  * Return the player this browser already is, minting a new identity if it does
  * not have a valid one. Called from the root layout, so every page has it.
  */
-export async function loadSession(cookies: Cookies): Promise<Session> {
+export async function loadSession(cookies: Cookies, secure = !dev): Promise<Session> {
 	const existing = cookies.get(IDENTITY_COOKIE);
 	let playerId = existing ? await verifyPlayerToken(existing, secret()) : null;
 	let token = existing;
+	const options = cookieOptions(secure);
 
 	// Either there is no cookie, or it was signed with a secret we no longer use.
 	if (!playerId || !token) {
 		playerId = createPlayerId();
 		token = await signPlayerId(playerId, secret());
-		cookies.set(IDENTITY_COOKIE, token, cookieOptions);
+		cookies.set(IDENTITY_COOKIE, token, options);
 	}
 
 	let name = cleanName(cookies.get(NAME_COOKIE) ?? '');
 	if (!name) {
 		name = randomName();
-		cookies.set(NAME_COOKIE, name, cookieOptions);
+		cookies.set(NAME_COOKIE, name, options);
 	}
 
 	return { token, playerId, name };
 }
 
 /** Persist a chosen display name. Returns what was actually stored. */
-export function saveName(cookies: Cookies, input: string): string | null {
+export function saveName(cookies: Cookies, input: string, secure = !dev): string | null {
 	const name = cleanName(input);
 	if (!name) return null;
-	cookies.set(NAME_COOKIE, name, cookieOptions);
+	cookies.set(NAME_COOKIE, name, cookieOptions(secure));
 	return name;
 }

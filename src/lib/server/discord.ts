@@ -12,8 +12,11 @@
  * arriving as a stranger.
  */
 
+import { cleanName } from '../names';
+
 const OAUTH_TOKEN = 'https://discord.com/api/oauth2/token';
 const CURRENT_USER = 'https://discord.com/api/users/@me';
+const DISCORD_TIMEOUT_MS = 10_000;
 
 export type DiscordUser = {
 	id: string;
@@ -35,6 +38,7 @@ export async function exchangeCode(
 ): Promise<string> {
 	const response = await fetch(OAUTH_TOKEN, {
 		method: 'POST',
+		signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
 		headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
 		body: new URLSearchParams({
 			client_id: clientId,
@@ -58,6 +62,7 @@ export async function exchangeCode(
 
 export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser> {
 	const response = await fetch(CURRENT_USER, {
+		signal: AbortSignal.timeout(DISCORD_TIMEOUT_MS),
 		headers: { Authorization: `Bearer ${accessToken}` }
 	});
 	if (!response.ok) {
@@ -85,4 +90,12 @@ export async function fetchDiscordUser(accessToken: string): Promise<DiscordUser
 /** What the table should call this person. */
 export function displayName(user: DiscordUser): string {
 	return user.globalName?.trim() || user.username;
+}
+
+/**
+ * Clean a Discord user's display name for the room, falling back to username
+ * if their global name contains nothing visible.
+ */
+export function resolveDiscordName(user: DiscordUser): string {
+	return cleanName(user.globalName ?? '') ?? cleanName(user.username) ?? '';
 }

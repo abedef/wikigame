@@ -18,13 +18,15 @@ const keyCache = new Map<string, Promise<CryptoKey>>();
 function hmacKey(secret: string): Promise<CryptoKey> {
 	let key = keyCache.get(secret);
 	if (!key) {
-		key = crypto.subtle.importKey(
-			'raw',
-			encoder.encode(secret),
-			{ name: 'HMAC', hash: 'SHA-256' },
-			false,
-			['sign', 'verify']
-		);
+		key = crypto.subtle
+			.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
+				'sign',
+				'verify'
+			])
+			.catch((error) => {
+				keyCache.delete(secret);
+				throw error;
+			});
 		keyCache.set(secret, key);
 	}
 	return key;
@@ -60,6 +62,7 @@ export async function signPlayerId(id: string, secret: string): Promise<string> 
  * `crypto.subtle.verify` compares in constant time.
  */
 export async function verifyPlayerToken(token: string, secret: string): Promise<string | null> {
+	if (!secret) return null;
 	const separator = token.lastIndexOf('.');
 	if (separator <= 0) return null;
 

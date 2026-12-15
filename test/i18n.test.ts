@@ -15,10 +15,11 @@ describe('locale negotiation', () => {
 		expect(resolveLocale('en-CA,en;q=0.9')).toBe('en');
 	});
 
-	it('reads the header in preference order', () => {
+	it('reads the header in preference order and honours q weights', () => {
 		// Once a second locale exists this is the case that proves order is
 		// honoured rather than the first supported entry winning by accident.
 		expect(resolveLocale('kl-GL;q=1.0,en;q=0.8')).toBe('en');
+		expect(resolveLocale('en;q=0,kl;q=0.5')).toBe(DEFAULT_LOCALE);
 	});
 
 	it('falls back when nothing in the header is available', () => {

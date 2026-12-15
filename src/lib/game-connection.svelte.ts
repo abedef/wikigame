@@ -56,8 +56,8 @@ export class GameConnection {
 
 	constructor(
 		private readonly code: string,
-		private readonly token: string,
-		private readonly name: string,
+		private readonly token: string | null,
+		private name: string,
 		/**
 		 * Which kind of room this is. On the website a room is addressed by its
 		 * code; inside Discord it is addressed by the activity instance everyone
@@ -77,7 +77,7 @@ export class GameConnection {
 			gameServerOrigin()
 		);
 		url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-		url.searchParams.set('t', this.token);
+		if (this.token) url.searchParams.set('t', this.token);
 		url.searchParams.set('name', this.name);
 
 		const socket = new WebSocket(url);
@@ -100,6 +100,10 @@ export class GameConnection {
 				this.state = message.state;
 				this.own = message.private;
 				this.you = message.you;
+				const self = (message.state as RoomState).players.find(
+					(player) => player.id === message.you
+				);
+				if (self?.name) this.name = self.name;
 				this.receivedAt = Date.now();
 				this.error = null;
 			} else if (message.type === 'error') {
@@ -121,6 +125,9 @@ export class GameConnection {
 	}
 
 	send(message: ClientMessage): void {
+		if (message.type === 'set-name' && message.name.trim()) {
+			this.name = message.name.trim();
+		}
 		if (this.#socket?.readyState === WebSocket.OPEN) {
 			this.#socket.send(JSON.stringify(message));
 		}

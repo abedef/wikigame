@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import Button from '$lib/Button.svelte';
 	import Card from '$lib/Card.svelte';
@@ -13,11 +14,14 @@
 	const text = t();
 
 	let editingName = $state(false);
+	let joining = $state(false);
+	let hosting = $state(false);
+	let changeButton = $state<HTMLButtonElement | null>(null);
 	const name = $derived(form?.name ?? data.session.name);
 </script>
 
 <svelte:head>
-	<title>{text.brand}</title>
+	<title>{text.meta.homeTitle}</title>
 	<meta name="description" content={text.meta.description} />
 </svelte:head>
 
@@ -49,7 +53,18 @@
 	<div class="border-line-soft mt-6 grid gap-4 border-t pt-6">
 		<div>
 			<label for="code" class="mb-2 block font-semibold">{text.landing.haveCode}</label>
-			<form method="POST" action="?/join" class="flex gap-2" use:enhance>
+			<form
+				method="POST"
+				action="?/join"
+				class="flex gap-2"
+				use:enhance={() => {
+					joining = true;
+					return async ({ update }) => {
+						joining = false;
+						await update();
+					};
+				}}
+			>
 				<input
 					id="code"
 					name="code"
@@ -59,15 +74,18 @@
 					autocomplete="off"
 					autocapitalize="characters"
 					spellcheck="false"
+					enterkeyhint="go"
 					required
-					class="border-line bg-surface focus-visible:outline-accent min-w-0 flex-1 rounded-xl border
-					px-3 py-2 text-center text-lg font-semibold tracking-[0.4em] uppercase
-					focus-visible:outline-2"
+					aria-invalid={form?.codeError ? 'true' : undefined}
+					aria-describedby={form?.codeError ? 'code-error' : undefined}
+					class="border-line-strong bg-surface focus-visible:outline-accent min-w-0 flex-1
+					rounded-xl border px-3 py-2 text-center text-lg font-semibold tracking-[0.4em] uppercase placeholder:text-base
+					placeholder:font-normal placeholder:tracking-normal focus-visible:outline-2"
 				/>
-				<Button type="submit">{text.landing.join}</Button>
+				<Button type="submit" disabled={joining}>{text.landing.join}</Button>
 			</form>
 			{#if form?.codeError}
-				<p class="text-accent mt-2 text-sm">{form.codeError}</p>
+				<p id="code-error" role="alert" class="text-accent mt-2 text-sm">{form.codeError}</p>
 			{/if}
 		</div>
 
@@ -77,11 +95,23 @@
 		</div>
 
 		<div>
-			<form method="POST" action="?/host" use:enhance>
-				<Button type="submit" variant="secondary" class="w-full">{text.landing.host}</Button>
+			<form
+				method="POST"
+				action="?/host"
+				use:enhance={() => {
+					hosting = true;
+					return async ({ update }) => {
+						hosting = false;
+						await update();
+					};
+				}}
+			>
+				<Button type="submit" variant="secondary" class="w-full" disabled={hosting}
+					>{text.landing.host}</Button
+				>
 			</form>
 			{#if form?.hostError}
-				<p class="text-accent mt-2 text-sm">{form.hostError}</p>
+				<p role="alert" class="text-accent mt-2 text-sm">{form.hostError}</p>
 			{/if}
 		</div>
 	</div>
@@ -93,9 +123,14 @@
 				action="?/name"
 				class="flex flex-wrap items-center gap-2"
 				use:enhance={() =>
-					({ update }) => {
+					async ({ result, update }) => {
+						await update({ reset: false });
+						if (result.type === 'failure') return;
 						editingName = false;
-						return update({ reset: false });
+						// The form that had focus is gone; put it back where the person
+						// started rather than dropping it on the page.
+						await tick();
+						changeButton?.focus();
 					}}
 			>
 				<label class="sr-only" for="name">{text.landing.yourName}</label>
@@ -107,7 +142,9 @@
 					maxlength={MAX_NAME_LENGTH}
 					required
 					autofocus
-					class="border-line bg-surface focus-visible:outline-accent min-w-0 flex-1 rounded-xl border
+					aria-invalid={form?.nameError ? 'true' : undefined}
+					aria-describedby={form?.nameError ? 'name-error' : undefined}
+					class="border-line-strong bg-surface focus-visible:outline-accent min-w-0 flex-1 rounded-xl border
 						px-3 py-2 focus-visible:outline-2"
 				/>
 				<Button type="submit">{text.landing.save}</Button>
@@ -115,15 +152,18 @@
 		{:else}
 			<p class="text-muted text-sm">
 				{text.landing.youAre} <span class="text-ink font-semibold">{name}</span>.
+				<!-- The padding is a bigger target for a thumb; the negative margin keeps
+				     the line where it was. -->
 				<button
 					type="button"
-					class="hover:text-ink cursor-pointer underline underline-offset-4"
+					bind:this={changeButton}
+					class="hover:text-ink -my-2 cursor-pointer py-2 underline underline-offset-4"
 					onclick={() => (editingName = true)}>{text.landing.change}</button
 				>
 			</p>
 		{/if}
 		{#if form?.nameError}
-			<p class="text-accent mt-2 text-sm">{form.nameError}</p>
+			<p id="name-error" role="alert" class="text-accent mt-2 text-sm">{form.nameError}</p>
 		{/if}
 	</div>
 

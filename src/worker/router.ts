@@ -33,6 +33,22 @@ function json(body: unknown, init: ResponseInit = {}, cors: Record<string, strin
 	});
 }
 
+function cookieValue(header: string | null, name: string): string | null {
+	if (!header) return null;
+	for (const part of header.split(';')) {
+		const eq = part.indexOf('=');
+		if (eq <= 0) continue;
+		if (part.slice(0, eq).trim() === name) {
+			try {
+				return decodeURIComponent(part.slice(eq + 1).trim());
+			} catch {
+				return part.slice(eq + 1).trim();
+			}
+		}
+	}
+	return null;
+}
+
 /**
  * Handle the game API. Returns null for anything that is not ours, so the
  * caller can fall through to SvelteKit.
@@ -54,11 +70,19 @@ export async function handleApi(
 	}
 
 	// Reserve a room code. The room itself springs into being when its host
-	// actually connects, so a code nobody uses costs nothing.
+	// actually connects, and a code nobody uses is swept away shortly after.
 	if (url.pathname === '/api/rooms' && request.method === 'POST') {
 		const code = await reserveRoomCode(env.ROOM);
 		if (!code) return json({ error: 'Could not find a free room code.' }, { status: 503 }, cors);
 		return json({ code }, { status: 201 }, cors);
+	}
+
+	const roomLookup = url.pathname.match(/^\/api\/rooms\/([^/]+)$/);
+	if (roomLookup && request.method === 'GET') {
+		const code = normaliseRoomCode(decodeURIComponent(roomLookup[1]));
+		if (!code) return json({ error: 'That is not a room.' }, { status: 400 }, cors);
+		const occupied = await env.ROOM.getByName(code).isOccupied();
+		return json({ occupied }, { status: 200 }, cors);
 	}
 
 	// A room on the website is addressed by its code. A room inside Discord is
@@ -73,7 +97,7 @@ export async function handleApi(
 			// Opaque to us, so accept only a conservative shape rather than letting
 			// any string name a durable object.
 			const instance = decodeURIComponent(raw);
-			room = /^[A-Za-z0-9_-]{1,64}$/.test(instance) ? `discord:${instance}` : null;
+			room = /^[A-Za-z0-9_.:-]{1,128}$/.test(instance) ? `discord:${instance}` : null;
 		} else {
 			room = normaliseRoomCode(decodeURIComponent(raw));
 		}
@@ -84,9 +108,16 @@ export async function handleApi(
 			return json({ error: 'The server is misconfigured.' }, { status: 500 }, cors);
 		}
 
-		const token = url.searchParams.get('t') ?? '';
+		const token =
+			cookieValue(request.headers.get('Cookie'), 'player') ?? url.searchParams.get('t') ?? '';
 		const playerId = await verifyPlayerToken(token, env.SESSION_SECRET);
 		if (!playerId) return json({ error: 'Bad player token.' }, { status: 401 }, cors);
+		if (kind === 'discord' && !playerId.startsWith('discord:')) {
+			return json({ error: 'Bad player token.' }, { status: 401 }, cors);
+		}
+		if (kind === 'room' && playerId.startsWith('discord:')) {
+			return json({ error: 'Bad player token.' }, { status: 401 }, cors);
+		}
 
 		// Hand the durable object an id it can trust, having checked the signature
 		// here. Replace the token so a verified id is the only thing that travels on.

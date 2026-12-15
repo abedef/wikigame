@@ -48,6 +48,14 @@ const LOBBY_GRACE_MS = 30_000;
 const ABANDONED_MS = 60 * 60 * 1000;
 /** The longest the housekeeping alarm will sleep. */
 const SWEEP_INTERVAL_MS = 15_000;
+/**
+ * How long a host who has dropped keeps the room before it passes on. On a
+ * phone, switching apps to send the invite can kill the socket, and losing the
+ * room over that is a surprise nobody can undo. The sweep hands it on after
+ * this, so a host who has really gone is replaced within about
+ * HOST_GRACE_MS + SWEEP_INTERVAL_MS.
+ */
+const HOST_GRACE_MS = 10_000;
 
 /**
  * One instance of this object per room, addressed by room code.
@@ -61,9 +69,12 @@ const SWEEP_INTERVAL_MS = 15_000;
  * The one exception to that serialisation is fetching from Wikipedia: an
  * external request lets other messages interleave. Every path that awaits one
  * re-checks `generation()` afterwards and discards its result if the round has
- * moved on in the meantime.
+ * moved on in the meantime — including a round that was abandoned and dealt
+ * again, which keeps the same stage and round number but not the same deal.
  */
 export class Room extends DurableObject<Env> {
+	private rerolling = new Set<string>();
+
 	constructor(ctx: DurableObjectState, env: Env) {
 		super(ctx, env);
 		ctx.blockConcurrencyWhile(async () => this.migrate());
@@ -135,9 +146,12 @@ export class Room extends DurableObject<Env> {
 	/**
 	 * A token for "the round as it stands now". Anything that awaits an external
 	 * request compares this before and after, and drops its result if it changed.
+	 * The deal counter is in it because abandoning a round deals again without
+	 * changing the stage or the round number, and a slow first deal landing on
+	 * the second would hand the new round articles from the old one.
 	 */
 	private generation(): string {
-		return `${this.stage}:${this.readMeta<number>('round', 0)}`;
+		return `${this.stage}:${this.readMeta<number>('round', 0)}:${this.readMeta<number>('deal', 0)}`;
 	}
 
 	private players(): PlayerRow[] {
@@ -192,18 +206,26 @@ export class Room extends DurableObject<Env> {
 		}
 	}
 
-	/** If the host has gone, hand the room to the longest-standing player still here. */
-	private ensureHost(excluding?: WebSocket): void {
+	/**
+	 * If the host has gone, hand the room to the longest-standing player still
+	 * here, once they have been gone longer than HOST_GRACE_MS.
+	 */
+	private ensureHost(excluding?: WebSocket): boolean {
 		const players = this.players();
-		if (players.length === 0) return;
+		if (players.length === 0) return false;
 
 		const connected = this.connectedIds(excluding);
 		const host = players.find((player) => player.is_host === 1);
-		if (host && connected.has(host.id)) return;
+		if (host && connected.has(host.id)) return false;
+		if (host && host.absent_since !== null && Date.now() - host.absent_since < HOST_GRACE_MS) {
+			return false;
+		}
 
 		const heir = players.find((player) => connected.has(player.id)) ?? players[0];
+		if (!heir || heir.id === host?.id) return false;
 		this.ctx.storage.sql.exec('UPDATE players SET is_host = 0 WHERE is_host = 1');
 		this.ctx.storage.sql.exec('UPDATE players SET is_host = 1 WHERE id = ?', heir.id);
+		return true;
 	}
 
 	// --- state ----------------------------------------------------------------
@@ -239,6 +261,7 @@ export class Room extends DurableObject<Env> {
 			// each player whether theirs was picked, and the bluffers would stop.
 			// The text stays private until the round is over.
 			article: article && (stage === 'questioning' || revealed) ? { title: article.title } : null,
+			dealing: stage === 'picking' && this.guessees().some((player) => !player.candidate),
 			readingMsLeft:
 				stage === 'reading' && readingEndsAt !== null
 					? Math.max(0, readingEndsAt - Date.now())
@@ -277,7 +300,26 @@ export class Room extends DurableObject<Env> {
 
 	/** Public read of room state, for tests and diagnostics. */
 	async describe(): Promise<RoomState> {
+		this.migrate();
 		return this.snapshot();
+	}
+
+	/**
+	 * Whether anybody is seated here: asked when hosting, to find a free code,
+	 * and when joining, to turn away a mistyped one.
+	 *
+	 * Asking starts this object, and starting it creates its tables, so a room
+	 * nobody is in is left with the sweep scheduled. Otherwise every code anybody
+	 * ever asked about would be stored for good, since only the sweep erases a
+	 * room and only a connection would have scheduled it.
+	 */
+	async isOccupied(): Promise<boolean> {
+		this.migrate();
+		if (this.players().length > 0) return true;
+		if (this.ctx.getWebSockets().length === 0 && (await this.ctx.storage.getAlarm()) === null) {
+			await this.rescheduleAlarm();
+		}
+		return false;
 	}
 
 	private send(socket: WebSocket, message: ServerMessage): void {
@@ -358,6 +400,10 @@ export class Room extends DurableObject<Env> {
 		const playerId = url.searchParams.get('pid');
 		const code = url.searchParams.get('code');
 		if (!playerId || !code) return new Response('missing pid or code', { status: 400 });
+
+		// The sweep erases an empty room's tables but can leave this instance
+		// running, and the constructor that made them will not run again.
+		this.migrate();
 
 		const pair = new WebSocketPair();
 		const server = pair[1];
@@ -478,7 +524,7 @@ export class Room extends DurableObject<Env> {
 
 	// --- the round ------------------------------------------------------------
 
-	private start(socket: WebSocket, playerId: string): void {
+	private async start(socket: WebSocket, playerId: string): Promise<void> {
 		if (!this.requireHost(socket, playerId)) return;
 		if (this.stage !== 'lobby') return;
 
@@ -503,7 +549,7 @@ export class Room extends DurableObject<Env> {
 		const first = contenders[Math.floor(Math.random() * contenders.length)];
 		this.writeMeta('guesser_id', first.id);
 		this.writeMeta('round', 1);
-		void this.beginPicking();
+		return this.beginPicking();
 	}
 
 	/**
@@ -511,6 +557,7 @@ export class Room extends DurableObject<Env> {
 	 * one they would be willing to be caught holding.
 	 */
 	private async beginPicking(): Promise<void> {
+		this.writeMeta('deal', this.readMeta<number>('deal', 0) + 1);
 		this.writeMeta('stage', 'picking' satisfies Stage);
 		this.writeMeta('article', null);
 		this.writeMeta('reader_id', null);
@@ -537,6 +584,9 @@ export class Room extends DurableObject<Env> {
 			);
 		} catch (error) {
 			console.error('could not deal articles', error);
+			// A failure from a deal that has since been replaced says nothing about
+			// the round now on the table.
+			if (this.generation() !== generation) return;
 			return this.broadcastError(
 				'wikipedia-unavailable',
 				'Wikipedia is not answering. The host can abandon the round and try again.'
@@ -556,6 +606,7 @@ export class Room extends DurableObject<Env> {
 
 	private async reroll(socket: WebSocket, playerId: string): Promise<void> {
 		if (this.stage !== 'picking') return;
+		if (this.rerolling.has(playerId)) return;
 
 		const player = this.player(playerId);
 		if (!player || player.id === this.readMeta<string | null>('guesser_id', null)) return;
@@ -574,6 +625,7 @@ export class Room extends DurableObject<Env> {
 
 		const generation = this.generation();
 		let article: Article;
+		this.rerolling.add(playerId);
 		try {
 			article = await randomArticle(
 				this.env.WIKIPEDIA_USER_AGENT,
@@ -582,18 +634,33 @@ export class Room extends DurableObject<Env> {
 			);
 		} catch (error) {
 			console.error('reroll failed', error);
+			if (this.generation() !== generation) return;
 			this.ctx.storage.sql.exec(
 				'UPDATE players SET rerolls_used = MAX(0, rerolls_used - 1) WHERE id = ?',
 				playerId
 			);
 			this.broadcast();
+			if (this.player(playerId)?.locked_in === 1) return;
 			return this.sendError(
 				socket,
 				'wikipedia-unavailable',
 				'Wikipedia did not answer. Try again.'
 			);
+		} finally {
+			this.rerolling.delete(playerId);
 		}
 		if (this.generation() !== generation) return;
+		// They locked in while this was in flight, so what they settled on is the
+		// article they could see. Swapping it now would have them read something
+		// they never chose; the redraw came to nothing, so it is not charged.
+		if (this.player(playerId)?.locked_in === 1) {
+			this.ctx.storage.sql.exec(
+				'UPDATE players SET rerolls_used = MAX(0, rerolls_used - 1) WHERE id = ?',
+				playerId
+			);
+			this.broadcast();
+			return;
+		}
 
 		this.ctx.storage.sql.exec(
 			'UPDATE players SET candidate = ? WHERE id = ?',
@@ -639,8 +706,8 @@ export class Room extends DurableObject<Env> {
 		this.writeMeta('article', JSON.parse(reader.candidate!) as Article);
 		this.writeMeta('stage', 'reading' satisfies Stage);
 		this.writeMeta('reading_ends_at', Date.now() + this.settings.readingSeconds * 1000);
-		this.broadcast();
-		await this.rescheduleAlarm();
+		this.broadcast(excluding);
+		await this.rescheduleAlarm(excluding);
 	}
 
 	private doneReaders(): Set<string> {
@@ -652,7 +719,7 @@ export class Room extends DurableObject<Env> {
 	 * starts early only once everyone still connected has said so — one fast
 	 * reader must not cut the clock on everybody else.
 	 */
-	private doneReading(playerId: string): void {
+	private async doneReading(playerId: string): Promise<void> {
 		if (this.stage !== 'reading') return;
 
 		const player = this.player(playerId);
@@ -664,18 +731,32 @@ export class Room extends DurableObject<Env> {
 		done.add(playerId);
 		this.writeMeta('done_reading', [...done]);
 
-		const connected = this.connectedIds();
-		const waiting = this.guessees().filter((other) => connected.has(other.id));
-		if (waiting.every((other) => done.has(other.id))) return this.beginQuestioning();
+		if (this.maybeBeginQuestioning()) {
+			await this.rescheduleAlarm();
+			return;
+		}
 
 		this.broadcast();
 	}
 
-	private beginQuestioning(): void {
+	private maybeBeginQuestioning(excluding?: WebSocket): boolean {
+		if (this.stage !== 'reading') return false;
+		const connected = this.connectedIds(excluding);
+		const waiting = this.guessees().filter((other) => connected.has(other.id));
+		if (waiting.length === 0) return false;
+		const done = this.doneReaders();
+		if (waiting.every((other) => done.has(other.id))) {
+			this.beginQuestioning(excluding);
+			return true;
+		}
+		return false;
+	}
+
+	private beginQuestioning(excluding?: WebSocket): void {
 		this.writeMeta('stage', 'questioning' satisfies Stage);
 		this.writeMeta('reading_ends_at', null);
 		this.writeMeta('done_reading', []);
-		this.broadcast();
+		this.broadcast(excluding);
 	}
 
 	private guess(socket: WebSocket, playerId: string, targetId: string): void {
@@ -711,7 +792,7 @@ export class Room extends DurableObject<Env> {
 		this.broadcast();
 	}
 
-	private nextRound(socket: WebSocket, playerId: string): void {
+	private async nextRound(socket: WebSocket, playerId: string): Promise<void> {
 		if (this.stage !== 'reveal') return;
 		if (!this.requireHost(socket, playerId)) return;
 
@@ -728,13 +809,13 @@ export class Room extends DurableObject<Env> {
 		}
 
 		this.writeMeta('round', round);
-		void this.beginPicking();
+		return this.beginPicking();
 	}
 
 	/** For a round that cannot finish, usually because the guesser has vanished. */
-	private abortRound(socket: WebSocket, playerId: string): void {
+	private async abortRound(socket: WebSocket, playerId: string): Promise<void> {
 		if (!this.requireHost(socket, playerId)) return;
-		if (this.stage === 'lobby' || this.stage === 'finished') return;
+		if (this.stage === 'lobby' || this.stage === 'reveal' || this.stage === 'finished') return;
 
 		// Nobody scores, and the chair passes on so the round is not simply replayed
 		// with the same person stuck in it.
@@ -742,10 +823,14 @@ export class Room extends DurableObject<Env> {
 		const guesserId = this.readMeta<string | null>('guesser_id', null);
 		const connected = this.connectedIds();
 		const eligible = players.filter((player) => connected.has(player.id));
-		const next = eligible.find((player) => player.id !== guesserId) ?? eligible[0] ?? players[0];
+		const currentIndex = eligible.findIndex((player) => player.id === guesserId);
+		const next =
+			currentIndex >= 0
+				? eligible[(currentIndex + 1) % eligible.length]
+				: (eligible[0] ?? players[0]);
 		if (next) this.writeMeta('guesser_id', next.id);
 
-		void this.beginPicking();
+		return this.beginPicking();
 	}
 
 	private playAgain(socket: WebSocket, playerId: string): void {
@@ -770,55 +855,121 @@ export class Room extends DurableObject<Env> {
 	override async webSocketClose(socket: WebSocket): Promise<void> {
 		this.refreshPresence(socket);
 		this.ensureHost(socket);
-		this.broadcast(socket);
-		// Someone leaving can be the last thing a picking stage was waiting on.
+		// Someone leaving can be the last reader the room was waiting on, or the
+		// last player picking.
+		const transitioned = this.maybeBeginQuestioning(socket);
+		if (!transitioned) this.broadcast(socket);
 		await this.maybeBeginReading(socket);
-		await this.rescheduleAlarm();
+		await this.rescheduleAlarm(socket);
 	}
 
 	override async webSocketError(socket: WebSocket): Promise<void> {
 		await this.webSocketClose(socket);
 	}
 
-	/** Wake for whichever comes first: the reading deadline or the next sweep. */
-	private async rescheduleAlarm(): Promise<void> {
+	private liveCount(excluding?: WebSocket): number {
+		let count = 0;
+		for (const socket of this.ctx.getWebSockets()) {
+			if (socket !== excluding) count++;
+		}
+		return count;
+	}
+
+	/** Wake only when a reading deadline, grace timer, or room sweep is due. */
+	private async rescheduleAlarm(excluding?: WebSocket): Promise<void> {
+		const now = Date.now();
+		const players = this.players();
+		const live = this.liveCount(excluding) > 0;
+		const connected = this.connectedIds(excluding);
+
+		let nextAt: number | null = null;
+		const push = (at: number) => {
+			nextAt = nextAt === null ? at : Math.min(nextAt, at);
+		};
+
 		const readingEndsAt = this.readMeta<number | null>('reading_ends_at', null);
-		const sweepAt = Date.now() + SWEEP_INTERVAL_MS;
-		await this.ctx.storage.setAlarm(readingEndsAt ? Math.min(readingEndsAt, sweepAt) : sweepAt);
+		if (this.stage === 'reading' && readingEndsAt !== null) {
+			push(readingEndsAt);
+		}
+
+		if (this.stage === 'lobby') {
+			for (const player of players) {
+				if (player.absent_since !== null) {
+					push(player.absent_since + LOBBY_GRACE_MS + 50);
+				}
+			}
+		}
+
+		const host = players.find((player) => player.is_host === 1);
+		if (
+			host &&
+			host.absent_since !== null &&
+			!connected.has(host.id) &&
+			players.some((player) => player.id !== host.id && connected.has(player.id))
+		) {
+			push(host.absent_since + HOST_GRACE_MS + 50);
+		}
+
+		if (!live) {
+			if (players.length === 0) {
+				push(now + SWEEP_INTERVAL_MS);
+			} else {
+				const lastActivity = players.reduce<number>(
+					(newest, player) => Math.max(newest, player.absent_since ?? now),
+					0
+				);
+				push(lastActivity + ABANDONED_MS + 50);
+			}
+		}
+
+		if (nextAt !== null) {
+			await this.ctx.storage.setAlarm(Math.max(now + 50, nextAt));
+		} else {
+			await this.ctx.storage.deleteAlarm();
+		}
 	}
 
 	/**
 	 * Ends the reading stage on time, drops players who left the lobby and never
-	 * came back, and erases rooms nobody has been in for an hour.
+	 * came back, passes on the room of a host who has gone, and erases rooms
+	 * nobody has been in for an hour.
 	 */
 	override async alarm(): Promise<void> {
 		const now = Date.now();
-		const readingEndsAt = this.readMeta<number | null>('reading_ends_at', null);
-		if (this.stage === 'reading' && readingEndsAt !== null && now >= readingEndsAt) {
-			this.beginQuestioning();
-		}
+		this.refreshPresence();
 
+		let changed = false;
 		if (this.stage === 'lobby') {
+			const before = this.players().length;
 			this.ctx.storage.sql.exec(
 				'DELETE FROM players WHERE absent_since IS NOT NULL AND absent_since < ?',
 				now - LOBBY_GRACE_MS
 			);
-			this.ensureHost();
+			if (this.players().length !== before) changed = true;
+		}
+		// In every stage, not just the lobby: a host's grace runs out mid-round
+		// too, and the round's only way out is a control only the host has.
+		if (this.ensureHost()) changed = true;
+
+		const readingEndsAt = this.readMeta<number | null>('reading_ends_at', null);
+		if (this.stage === 'reading' && readingEndsAt !== null && now >= readingEndsAt) {
+			this.beginQuestioning();
+			changed = false;
 		}
 
 		const live = this.ctx.getWebSockets().length > 0;
 		const players = this.players();
-		const longestAbsence = players.reduce<number>(
-			(oldest, player) => Math.min(oldest, player.absent_since ?? now),
-			now
+		const lastActivity = players.reduce<number>(
+			(newest, player) => Math.max(newest, player.absent_since ?? now),
+			0
 		);
 
-		if (!live && (players.length === 0 || now - longestAbsence > ABANDONED_MS)) {
+		if (!live && (players.length === 0 || now - lastActivity > ABANDONED_MS)) {
 			await this.ctx.storage.deleteAll();
 			return;
 		}
 
-		this.broadcast();
+		if (changed) this.broadcast();
 		await this.rescheduleAlarm();
 	}
 }

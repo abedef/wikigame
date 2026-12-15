@@ -12,7 +12,7 @@ function stubNamespace(occupied: number): { rooms: RoomNamespace; tried: string[
 			getByName(name: string) {
 				tried.push(name);
 				const busy = tried.length <= occupied;
-				return { describe: async () => ({ players: busy ? [{}] : [] }) };
+				return { isOccupied: async () => busy };
 			}
 		}
 	};

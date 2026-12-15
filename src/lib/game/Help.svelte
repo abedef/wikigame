@@ -8,6 +8,18 @@
 	const room = $derived(connection.state);
 
 	let dialog = $state<HTMLDialogElement | null>(null);
+	let title = $state<HTMLHeadingElement | null>(null);
+
+	/**
+	 * Opens at the top, with focus on the title, so a screen reader starts at
+	 * "Right now". Otherwise showModal focuses the first control it finds, which
+	 * is "Got it" at the very bottom, and the dialog opens scrolled down to it.
+	 */
+	function open() {
+		dialog?.showModal();
+		title?.focus();
+		dialog?.scrollTo(0, 0);
+	}
 
 	/**
 	 * The same guidance the screen is already showing, repeated here for someone
@@ -19,7 +31,7 @@
 		const guesser = connection.isGuesser;
 		switch (room?.stage) {
 			case 'lobby':
-				return text.lobby.waitingForReady;
+				return connection.me?.ready ? text.lobby.waitingForReady : text.lobby.readyWhenYouAre;
 			case 'picking':
 				return guesser ? text.picking.guesserBody : text.picking.hint;
 			case 'reading':
@@ -38,7 +50,7 @@
 <button
 	type="button"
 	aria-label={text.room.helpTitle}
-	onclick={() => dialog?.showModal()}
+	onclick={open}
 	style="top: calc(0.75rem + var(--safe-top)); right: calc(0.75rem + var(--safe-right));"
 	class="border-line bg-panel text-muted hover:text-ink hover:border-accent fixed z-20
 		h-9 w-9 cursor-pointer rounded-full border font-serif text-lg leading-none shadow-sm transition"
@@ -48,11 +60,14 @@
 
 <dialog
 	bind:this={dialog}
+	aria-labelledby="help-title"
 	closedby="any"
 	class="bg-panel text-ink border-line m-auto w-[min(32rem,calc(100vw-2rem))] rounded-2xl border p-6
 		backdrop:bg-black/40 sm:p-8"
 >
-	<h2 class="wiki-heading text-2xl">{text.room.helpTitle}</h2>
+	<h2 id="help-title" tabindex="-1" bind:this={title} class="wiki-heading text-2xl outline-none">
+		{text.room.helpTitle}
+	</h2>
 
 	{#if now}
 		<h3 class="text-muted mt-5 text-sm font-semibold tracking-widest uppercase">

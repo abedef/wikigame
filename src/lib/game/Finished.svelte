@@ -20,14 +20,19 @@
 </h2>
 
 <ol class="mt-6 grid gap-2">
-	{#each standings as player, position (player.id)}
+	{#each standings as player (player.id)}
 		<!-- min-w-0 so a long name truncates rather than widening the row; see PlayerList. -->
+		<!-- The border colour is one or the other, never both: with both classes
+		     present the stylesheet's order decides, and border-line won. -->
 		<li
-			class="border-line flex min-w-0 items-center justify-between gap-3 rounded-xl border px-3 py-2
-				{player.score === best ? 'border-accent' : ''}"
+			class="flex min-w-0 items-center justify-between gap-3 rounded-xl border px-3 py-2
+				{player.score === best ? 'border-accent' : 'border-line'}"
 		>
 			<span class="flex min-w-0 items-center gap-3">
-				<span class="text-muted w-5 text-sm font-bold tabular-nums">{position + 1}</span>
+				<!-- Tied scores share a place: 1, 2, 2, 4. -->
+				<span class="text-muted w-5 text-sm font-bold tabular-nums"
+					>{standings.findIndex((other) => other.score === player.score) + 1}</span
+				>
 				<span class="truncate font-semibold">{player.name}</span>
 				{#if player.id === connection.you}
 					<span class="text-muted text-sm">{text.players.you}</span>
@@ -45,5 +50,5 @@
 		>
 	</div>
 {:else}
-	<p class="text-muted mt-6 text-center text-sm">Waiting for the host to start another game.</p>
+	<p class="text-muted mt-6 text-center text-sm">{text.finished.waitingForHost}</p>
 {/if}

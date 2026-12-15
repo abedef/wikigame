@@ -6,20 +6,19 @@ import { createRoomCode } from '../room-code';
  * A full `DurableObjectNamespace<Room>` satisfies it.
  */
 export type RoomNamespace = {
-	getByName(name: string): { describe(): Promise<{ players: unknown[] }> };
+	getByName(name: string): { isOccupied(): Promise<boolean> };
 };
 
 /**
  * Find a room code nobody is using.
  *
  * The room itself is not created here; it comes into being when its host
- * connects. A code that nobody ends up using costs nothing.
+ * connects. A code that nobody ends up using is swept away shortly after.
  */
 export async function reserveRoomCode(rooms: RoomNamespace, attempts = 5): Promise<string | null> {
 	for (let attempt = 0; attempt < attempts; attempt++) {
 		const code = createRoomCode();
-		const room = await rooms.getByName(code).describe();
-		if (room.players.length === 0) return code;
+		if (!(await rooms.getByName(code).isOccupied())) return code;
 	}
 	return null;
 }

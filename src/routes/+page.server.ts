@@ -2,7 +2,7 @@ import { LOCALES } from '$lib/i18n';
 import { env as publicEnv } from '$env/dynamic/public';
 import { normaliseRoomCode } from '$lib/room-code';
 import { reserveRoomCode } from '$lib/server/rooms';
-import { saveName } from '$lib/server/session';
+import { isSecureRequest, saveName } from '$lib/server/session';
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -24,17 +24,42 @@ export const load: PageServerLoad = async ({ url }) => {
 };
 
 export const actions: Actions = {
-	name: async ({ request, cookies, locals }) => {
+	name: async ({ request, cookies, locals, url }) => {
 		const form = await request.formData();
-		const name = saveName(cookies, String(form.get('name') ?? ''));
+		const name = saveName(cookies, String(form.get('name') ?? ''), isSecureRequest(url));
 		if (!name) return fail(400, { nameError: LOCALES[locals.locale].landing.nameTooShort });
 		return { name };
 	},
 
-	join: async ({ request, locals }) => {
+	join: async ({ request, locals, platform, fetch, url }) => {
 		const form = await request.formData();
 		const code = normaliseRoomCode(String(form.get('code') ?? ''));
 		if (!code) return fail(400, { codeError: LOCALES[locals.locale].landing.badCode });
+
+		// A well-formed code with nobody in it is almost always a mistyped one, and
+		// sending its owner into an empty lobby would make them its host. A real
+		// lobby always has its host seated before anyone can read the code off
+		// their screen. Under `vite dev` there is no binding, so ask the sidecar;
+		// if the room cannot be asked the player is let through.
+		let occupied: boolean | null = null;
+		const rooms = platform?.env?.ROOM;
+		if (rooms) {
+			occupied = await rooms
+				.getByName(code)
+				.isOccupied()
+				.catch(() => null);
+		} else {
+			const origin = publicEnv.PUBLIC_GAME_SERVER?.trim() || url.origin;
+			const response = await fetch(`${origin}/api/rooms/${code}`).catch(() => null);
+			if (response?.ok) {
+				const body = (await response.json().catch(() => null)) as { occupied?: boolean } | null;
+				if (typeof body?.occupied === 'boolean') occupied = body.occupied;
+			}
+		}
+		if (occupied === false) {
+			return fail(404, { codeError: LOCALES[locals.locale].landing.noSuchRoom(code) });
+		}
+
 		redirect(303, `/room/${code}`);
 	},
 

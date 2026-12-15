@@ -19,7 +19,7 @@ export type Stage =
 	| 'lobby'
 	/** Every guessee is drawing random articles and locking one in. */
 	| 'picking'
-	/** One locked-in article has been drawn. Only its owner can read it. */
+	/** Every guessee reads their own locked-in article without knowing if theirs is the topic. */
 	| 'reading'
 	/** The guesser interrogates the table and then names a reader. */
 	| 'questioning'
@@ -41,11 +41,13 @@ export type ArticleCard = {
 	title: string;
 };
 
-/** The article itself. Only the reader sees this, and only while reading. */
+/**
+ * Full article data stored on the server. Exposed to the owner while reading
+ * (as their own candidate) and to everyone once the round reaches reveal.
+ */
 export type Article = ArticleCard & {
 	extract: string;
 	url: string;
-	thumbnail: string | null;
 };
 
 export type PublicPlayer = {
@@ -69,7 +71,7 @@ export type RoomSettings = {
 	rounds: number;
 	/** How many times a player may redraw their article in a round. */
 	rerolls: number;
-	/** How long the reader gets alone with the article. */
+	/** How long each guessee gets to read their article. */
 	readingSeconds: number;
 };
 
@@ -97,8 +99,10 @@ export type RoomState = {
 	settings: RoomSettings;
 	/** Who is questioning this round. */
 	guesserId: string | null;
-	/** The round's article, known to everyone from the reading stage onwards. */
+	/** The round's article title, announced when questioning begins. */
 	article: ArticleCard | null;
+	/** True while picking and at least one guessee is still waiting for a deal. */
+	dealing: boolean;
 	/** Milliseconds left of the reading stage when this state was sent. */
 	readingMsLeft: number | null;
 	/** Who actually read it. Null until the reveal, or the secret would be out. */
@@ -175,7 +179,7 @@ export type ClientMessage =
 	| { type: 'reroll' }
 	/** Settle on the article currently drawn. */
 	| { type: 'lock-in' }
-	/** The reader has taken it in and does not want the rest of the clock. */
+	/** A guessee has finished reading their article and is ready for questioning. */
 	| { type: 'done-reading' }
 	/** The guesser names who they think read it. */
 	| { type: 'guess'; playerId: string }
