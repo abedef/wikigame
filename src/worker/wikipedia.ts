@@ -36,7 +36,7 @@ const DEFAULT_USER_AGENT = 'CitationNeeded/0.1 (https://github.com/abedef/wikiga
  * about, so a round built on one is a dead round.
  */
 const MIN_EXTRACT_LENGTH = 160;
-const ATTEMPTS = 6;
+const ATTEMPTS = 8;
 /**
  * How long one draw may take, all attempts together. Far beyond Wikipedia's
  * usual latency; it is here so a request that never answers becomes an error
@@ -49,7 +49,6 @@ type SummaryResponse = {
 	title?: string;
 	extract?: string;
 	content_urls?: { desktop?: { page?: string } };
-	thumbnail?: { source?: string };
 };
 
 /**
@@ -85,15 +84,14 @@ export async function randomArticle(
 			}
 
 			const summary = (await response.json()) as SummaryResponse;
-			if (!isPlayable(summary)) continue;
+			if (!isPlayable(summary, language)) continue;
 
 			return {
 				title: summary.title!,
 				extract: summary.extract!,
 				url:
 					summary.content_urls?.desktop?.page ??
-					`https://en.wikipedia.org/wiki/${encodeURIComponent(summary.title!)}`,
-				thumbnail: summary.thumbnail?.source ?? null
+					`https://${language}.wikipedia.org/wiki/${encodeURIComponent(summary.title!)}`
 			};
 		} catch (error) {
 			lastError = error;
@@ -104,13 +102,13 @@ export async function randomArticle(
 	throw new Error(`could not draw an article from Wikipedia: ${lastError}`);
 }
 
-function isPlayable(summary: SummaryResponse): boolean {
+function isPlayable(summary: SummaryResponse, language: string): boolean {
 	if (summary.type !== 'standard') return false;
 	if (!summary.title || !summary.extract) return false;
 	if (summary.extract.length < MIN_EXTRACT_LENGTH) return false;
 	// List and index pages read as inventories rather than as anything a person
 	// could claim to have taken in and remembered.
-	if (/^(List|Index|Outline|Timeline) of /i.test(summary.title)) return false;
+	if (language === 'en' && /^(List|Index|Outline|Timeline) of /i.test(summary.title)) return false;
 	return true;
 }
 
@@ -119,9 +117,27 @@ export async function randomArticles(
 	count: number,
 	userAgent?: string,
 	language = DEFAULT_ARTICLE_LANGUAGE,
-	origin?: string
+	origin?: string,
+	timeoutMs = DRAW_TIMEOUT_MS
 ): Promise<Article[]> {
-	return Promise.all(
-		Array.from({ length: count }, () => randomArticle(userAgent, language, origin))
+	const articles = await Promise.all(
+		Array.from({ length: count }, () => randomArticle(userAgent, language, origin, timeoutMs))
 	);
+	const seen = new Set<string>();
+	for (let index = 0; index < articles.length; index++) {
+		if (!seen.has(articles[index].title)) {
+			seen.add(articles[index].title);
+			continue;
+		}
+		try {
+			const replacement = await randomArticle(userAgent, language, origin, timeoutMs);
+			if (!seen.has(replacement.title)) {
+				articles[index] = replacement;
+			}
+		} catch {
+			// Best-effort deduplication: keep the drawn article if a spare draw fails.
+		}
+		seen.add(articles[index].title);
+	}
+	return articles;
 }

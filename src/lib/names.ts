@@ -56,10 +56,16 @@ export function randomName(): string {
 	return `${ADJECTIVES[a % ADJECTIVES.length]} ${NOUNS[b % NOUNS.length]}`;
 }
 
+const MAX_RAW_NAME_INPUT = 512;
+const graphemeSegmenter =
+	typeof Intl !== 'undefined' && 'Segmenter' in Intl
+		? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+		: null;
+
 function isPrintable(character: string): boolean {
 	const code = character.codePointAt(0) ?? 0;
-	// Strip C0 controls and DEL. Tabs and newlines go too: a name is one line.
-	return code > 0x1f && code !== 0x7f;
+	// Strip C0 controls, DEL, and C1 controls. Tabs and newlines go too: a name is one line.
+	return code > 0x1f && code !== 0x7f && (code < 0x80 || code > 0x9f);
 }
 
 /**
@@ -76,19 +82,35 @@ function isPrintable(character: string): boolean {
 const INVISIBLE =
 	/[\u00ad\u115f\u1160\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\u2800\u3164\ufeff\uffa0]|\u034f/g;
 
+function truncateGraphemes(text: string, limit: number): string {
+	if (graphemeSegmenter) {
+		const segments: string[] = [];
+		for (const { segment } of graphemeSegmenter.segment(text)) {
+			segments.push(segment);
+			if (segments.length >= limit) break;
+		}
+		return segments.join('');
+	}
+	return Array.from(text).slice(0, limit).join('');
+}
+
 /**
  * Names are shown to other players, so drop control characters and invisible
  * ones, collapse whitespace, and cap the length. Returns null if nothing anyone
  * could see is left.
  */
 export function cleanName(input: string): string | null {
-	const name = Array.from(input.replace(INVISIBLE, ''))
+	const cleaned = Array.from(input.slice(0, MAX_RAW_NAME_INPUT).replace(INVISIBLE, ''))
 		.filter(isPrintable)
 		.join('')
 		.replace(/\s+/g, ' ')
+		.replace(/^[\u200d\p{M}]+|\u200d+$/gu, '')
 		.trim();
+	const name = truncateGraphemes(cleaned, MAX_NAME_LENGTH)
+		.replace(/^[\u200d\p{M}]+|\u200d+$/gu, '')
+		.trim();
+	// Check visibility after truncation so a string of joiners/combining marks
+	// followed by a letter past MAX_NAME_LENGTH cannot leave an invisible name.
 	if (!/[\p{L}\p{N}\p{S}\p{P}]/u.test(name)) return null;
-	// Counted in characters rather than UTF-16 units, so the cap never leaves
-	// half an emoji on the end.
-	return Array.from(name).slice(0, MAX_NAME_LENGTH).join('').trim();
+	return name;
 }
