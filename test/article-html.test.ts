@@ -71,6 +71,61 @@ describe('the in-game copy of an article', () => {
 		expect(own).toContain('<html lang="de"');
 		expect(own).not.toContain('lang="fr"');
 	});
+
+	it('preserves srcset filenames that contain commas', () => {
+		const out = rewriteForReading(
+			wrap(
+				'<img srcset="//upload.wikimedia.org/Map_of_Paris,_France.png 1x, //upload.wikimedia.org/Map_of_Lyon,_France.png 2x">'
+			),
+			'en'
+		);
+		expect(out).toContain(
+			encodeURIComponent('https://upload.wikimedia.org/Map_of_Paris,_France.png')
+		);
+		expect(out).toContain(
+			encodeURIComponent('https://upload.wikimedia.org/Map_of_Lyon,_France.png')
+		);
+	});
+
+	it('routes extensionless Wikimedia math/render SVGs through the asset proxy', () => {
+		const out = rewriteForReading(
+			wrap('<img src="https://wikimedia.org/api/rest_v1/media/math/render/svg/abc123">'),
+			'en'
+		);
+		expect(out).toContain(
+			`/api/article-asset?u=${encodeURIComponent('https://wikimedia.org/api/rest_v1/media/math/render/svg/abc123')}`
+		);
+	});
+
+	it('strips anchor attributes even when a title attribute contains >', () => {
+		const out = rewriteForReading(
+			wrap('<p><a title="A > B" href="/wiki/X">A &gt; B</a></p>'),
+			'en'
+		);
+		expect(out).toContain('<p><a>A &gt; B</a></p>');
+		expect(out).not.toContain('/wiki/X');
+		expect(out).not.toContain('title=');
+	});
+
+	it('replaces lazy-load placeholder spans with proxied images', () => {
+		const out = rewriteForReading(
+			wrap(
+				'<span class="pcs-lazy-load-placeholder" data-src="//upload.wikimedia.org/a.png" data-srcset="//upload.wikimedia.org/a.png 1x, //upload.wikimedia.org/b.png 2x" data-alt="Diagram" data-width="120"><span></span></span>'
+			),
+			'en'
+		);
+		expect(out).not.toContain('pcs-lazy-load-placeholder');
+		expect(out).toContain('<img class="mw-file-element"');
+		expect(out).toContain(encodeURIComponent('https://upload.wikimedia.org/a.png'));
+		expect(out).toContain('alt="Diagram"');
+		expect(out).toContain('width="120"');
+	});
+
+	it('injects dark-mode overrides and color-scheme metadata', () => {
+		const out = rewriteForReading(wrap('<p>Text</p>'), 'en');
+		expect(out).toContain('<meta name="color-scheme" content="light dark">');
+		expect(out).toContain('prefers-color-scheme: dark');
+	});
 });
 
 describe('the picture proxy allowlist', () => {

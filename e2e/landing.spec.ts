@@ -42,6 +42,20 @@ test.describe('the front page', () => {
 		await expect(page).toHaveURL('/');
 	});
 
+	test('keeps the name field open with an error when an invisible name is saved', async ({
+		page
+	}) => {
+		await page.goto('/');
+		await page.getByRole('button', { name: 'Change' }).click();
+		const input = page.getByLabel('Your name');
+		await input.fill('\u200b\u200b');
+		await page.getByRole('button', { name: 'Save' }).click();
+
+		await expect(page.getByText('Names need at least one character.')).toBeVisible();
+		await expect(input).toBeVisible();
+		await expect(input).toHaveAttribute('aria-invalid', 'true');
+	});
+
 	test('hosting opens a room', async ({ page }) => {
 		await page.goto('/');
 		await page.getByRole('button', { name: 'Host a new game' }).click();

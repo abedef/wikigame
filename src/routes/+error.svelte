@@ -14,7 +14,7 @@
 	const body = $derived(
 		page.status !== 404
 			? text.errorPage.otherBody
-			: page.route.id === '/room/[code]'
+			: page.error?.code === 'not-a-room'
 				? text.errorPage.notARoom
 				: text.errorPage.notFoundBody
 	);

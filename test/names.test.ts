@@ -5,11 +5,13 @@ import { MAX_NAME_LENGTH } from '../src/lib/protocol';
 /** Built from char codes so this file stays plain ASCII. */
 const ESCAPE = String.fromCharCode(27);
 const NEWLINE = String.fromCharCode(10);
+const C1_NEL = String.fromCharCode(0x85);
 const E_ACUTE = String.fromCharCode(233);
 const GRIN = String.fromCodePoint(0x1f600);
 const WOMAN = String.fromCodePoint(0x1f469);
 const LAPTOP = String.fromCodePoint(0x1f4bb);
 const ZWJ = String.fromCharCode(0x200d);
+const COMBINING_ACUTE = String.fromCharCode(0x0301);
 const ZWSP = String.fromCharCode(0x200b);
 const RIGHT_TO_LEFT_OVERRIDE = String.fromCharCode(0x202e);
 /** Letters and symbols by category that nonetheless draw nothing. */
@@ -78,5 +80,23 @@ describe('names', () => {
 	it('keeps emoji that are joined together', () => {
 		const coder = `${WOMAN}${ZWJ}${LAPTOP} Ada`;
 		expect(cleanName(coder)).toBe(coder);
+	});
+
+	it('keeps a multi-codepoint ZWJ emoji whole at the length boundary', () => {
+		const coder = `${WOMAN}${ZWJ}${LAPTOP}`;
+		const name = cleanName('a'.repeat(MAX_NAME_LENGTH - 1) + coder + coder);
+		expect(name === 'a'.repeat(MAX_NAME_LENGTH - 1) + coder).toBe(true);
+	});
+
+	it('rejects invisible prefixes that precede a letter past the length cap', () => {
+		expect(cleanName(ZWJ.repeat(MAX_NAME_LENGTH))).toBeNull();
+		expect(cleanName(COMBINING_ACUTE.repeat(MAX_NAME_LENGTH))).toBeNull();
+		expect(cleanName(`${ZWJ}a${ZWJ}`)).toBe('a');
+		expect(cleanName(`${COMBINING_ACUTE.repeat(MAX_NAME_LENGTH)}a`)).toBe('a');
+	});
+
+	it('strips C1 control characters', () => {
+		expect(cleanName(`Ada${C1_NEL}Lovelace`)).toBe('AdaLovelace');
+		expect(cleanName(C1_NEL)).toBeNull();
 	});
 });

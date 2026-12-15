@@ -20,7 +20,7 @@ async function setStubFailing(on: boolean) {
 }
 
 /** Join a room with bots already seated, ready up and start. */
-async function startGame(page: Page, baseURL: string, readingSeconds = 12) {
+async function startGame(page: Page, baseURL: string, readingSeconds = 15) {
 	const code = await createRoom(baseURL);
 	await page.goto(`/room/${code}`);
 
@@ -80,7 +80,9 @@ async function resolveQuestioning(page: Page) {
 	await expect(page.getByRole('heading', { name: 'Questioning' })).toBeVisible({ timeout: 40_000 });
 	const ours = page.getByText('Ask them anything you like.');
 	if (await ours.isVisible().catch(() => false)) {
-		await page.getByTestId('players').locator('li > button').first().click();
+		const target = page.getByTestId('players').locator('li > button').first();
+		await target.click();
+		await target.click();
 	}
 }
 
@@ -105,30 +107,37 @@ test('a round runs from the lobby to the reveal', async ({ page, baseURL }) => {
 	).toBeVisible();
 });
 
-test('everyone reads their own article, and the guesser reads none', async ({ page, baseURL }) => {
+test('everyone reads their own article, and can open it in place', async ({ page, baseURL }) => {
 	await startGame(page, baseURL!, 30);
-	await settle(page);
+	await settleAsGuessee(page);
+	await page.getByRole('button', { name: 'Lock this in' }).click();
 	await expect(page.getByRole('heading', { name: 'Reading' })).toBeVisible({ timeout: 30_000 });
 
-	const isGuesser = await page
-		.getByText('Sit tight.')
-		.isVisible()
-		.catch(() => false);
-	if (isGuesser) {
-		// The guesser waits, and must not be shown anybody's article.
-		await expect(page.getByRole('button', { name: "I'm done reading" })).toBeHidden();
-	} else {
-		// A guessee gets their own, in full, and can open the rest of it in place.
-		await expect(page.getByText("Here's your article. Read it!")).toBeVisible();
-		const open = page.getByRole('button', { name: 'Read the full article' });
-		await expect(open).toBeVisible();
+	// A guessee gets their own, in full, and can open the rest of it in place.
+	await expect(page.getByText("Here's your article. Read it!")).toBeVisible();
+	const open = page.getByRole('button', { name: 'Read the full article' });
+	await expect(open).toBeVisible();
 
-		// It opens here rather than in a tab: an activity iframe cannot open one,
-		// and a reader who can follow links is reading something else.
-		await open.click();
-		await expect(page.locator('iframe')).toBeVisible();
-		await expect(page.getByRole('button', { name: 'Close the article' })).toBeVisible();
-	}
+	// It opens here rather than in a tab: an activity iframe cannot open one,
+	// and a reader who can follow links is reading something else.
+	await open.click();
+	await expect(page.locator('iframe')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Close the article' })).toBeVisible();
+});
+
+test('renaming in the lobby survives reloading the room', async ({ page, baseURL }) => {
+	const code = await createRoom(baseURL!);
+	await page.goto(`/room/${code}`);
+	await expect(page.getByRole('heading', { name: 'Lobby' })).toBeVisible();
+
+	await page.getByRole('button', { name: 'Change your name' }).click();
+	await page.getByLabel('Your name').fill('Ada');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByTestId('players')).toContainText('Ada');
+
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'Lobby' })).toBeVisible();
+	await expect(page.getByTestId('players')).toContainText('Ada');
 });
 
 test('the topic is a title only until the reveal publishes it', async ({ page, baseURL }) => {

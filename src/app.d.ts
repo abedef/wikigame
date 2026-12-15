@@ -4,6 +4,10 @@ import type { Locale } from '$lib/i18n';
 
 declare global {
 	namespace App {
+		interface Error {
+			message: string;
+			code?: 'not-a-room';
+		}
 		interface Locals {
 			/** Settled in hooks.server.ts, before any load runs. */
 			locale: Locale;

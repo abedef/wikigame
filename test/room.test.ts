@@ -318,6 +318,8 @@ describe('questioning and scoring', () => {
 
 /** Slows every draw from the stubbed Wikipedia, to open the windows a real one leaves. */
 const setDelay = (ms: number) => fetch(`http://stub.control/?delay=${ms}`);
+/** Makes every draw from the stubbed Wikipedia fail or succeed. */
+const setFail = (on: boolean) => fetch(`http://stub.control/?fail=${on ? 1 : 0}`);
 
 describe('a slow Wikipedia', () => {
 	it('keeps the article a player saw when they lock in while a redraw is in flight', async () => {
@@ -363,6 +365,189 @@ describe('a slow Wikipedia', () => {
 		// guesser would be holding an article from the round that was thrown away.
 		const guesser = clients.find((c) => c.id === clients[0].state!.guesserId)!;
 		expect(guesser.own!.candidate).toBeNull();
+	});
+
+	it('drops a failed reroll after the host abandoned the round', async () => {
+		const clients = await lobby(nextCode());
+		send(clients[0], { type: 'start' });
+		await waitFor(() => clients[0].state!.stage === 'picking', 'picking');
+		const guessees = clients.filter((c) => c.id !== clients[0].state!.guesserId);
+		await waitFor(() => guessees.every((c) => !!c.own!.candidate), 'initial deal');
+		const [player] = guessees;
+
+		try {
+			await setDelay(200);
+			await setFail(true);
+			send(player, { type: 'reroll' });
+			// Wait until the 8th (final) retry has been dispatched, then turn off
+			// failures before aborting so the new round's deal succeeds while
+			// the old reroll's in-flight 8th attempt still rejects afterward.
+			await tick(1450);
+			await setFail(false);
+			await setDelay(0);
+			send(clients[0], { type: 'abort-round' });
+			await tick(400);
+		} finally {
+			await setDelay(0);
+			await setFail(false);
+		}
+
+		expect(player.errors).toEqual([]);
+		await waitFor(() => !clients[0].state!.dealing, 'new deal settled');
+		const newGuessees = clients.filter((c) => c.id !== clients[0].state!.guesserId);
+		for (const g of newGuessees) {
+			expect(g.own!.rerollsLeft).toBe(8);
+		}
+	});
+
+	it('ignores a second concurrent reroll while one is already in flight', async () => {
+		const clients = await lobby(nextCode(), { rerolls: 2 });
+		send(clients[0], { type: 'start' });
+		await waitFor(() => clients[0].state!.stage === 'picking', 'picking');
+		const guessees = clients.filter((c) => c.id !== clients[0].state!.guesserId);
+		await waitFor(() => guessees.every((c) => !!c.own!.candidate), 'initial deal');
+		const [player] = guessees;
+		const firstTitle = player.own!.candidate!.title;
+
+		try {
+			await setDelay(300);
+			send(player, { type: 'reroll' });
+			send(player, { type: 'reroll' });
+			await waitFor(() => player.own!.candidate!.title !== firstTitle, 'reroll');
+			await tick(400);
+		} finally {
+			await setDelay(0);
+		}
+
+		expect(player.own!.rerollsLeft).toBe(1);
+	});
+
+	it('exposes dealing while waiting on Wikipedia and clears it once dealt', async () => {
+		const clients = await lobby(nextCode());
+		try {
+			await setDelay(300);
+			send(clients[0], { type: 'start' });
+			await waitFor(() => clients[0].state!.stage === 'picking', 'picking');
+			expect(clients[0].state!.dealing).toBe(true);
+		} finally {
+			await setDelay(0);
+		}
+		await waitFor(() => !clients[0].state!.dealing, 'dealing finished');
+	});
+});
+
+describe('reading and round recovery edge cases', () => {
+	it('advances to questioning when the last unread guessee disconnects', async () => {
+		const clients = await lobby(nextCode());
+		send(clients[0], { type: 'start' });
+		await waitFor(() => clients[0].state!.stage === 'picking', 'picking');
+		const guessees = clients.filter((c) => c.id !== clients[0].state!.guesserId);
+		await waitFor(() => guessees.every((c) => !!c.own!.candidate), 'deal');
+		for (const client of guessees) send(client, { type: 'lock-in' });
+		await waitFor(() => clients[0].state!.stage === 'reading', 'reading');
+
+		send(guessees[0], { type: 'done-reading' });
+		await tick(50);
+		expect(clients[0].state!.stage).toBe('reading');
+
+		guessees[1].socket.close();
+		await waitFor(() => clients[0].state!.stage === 'questioning', 'questioning');
+	});
+
+	it('ignores abort-round during reveal and rotates the guesser across players', async () => {
+		const { clients, guesser, reader } = await playToQuestioning(nextCode());
+		send(guesser, { type: 'guess', playerId: reader.id });
+		await waitFor(() => clients[0].state!.stage === 'reveal', 'reveal');
+
+		send(clients[0], { type: 'abort-round' });
+		await tick(80);
+		expect(clients[0].state!.stage).toBe('reveal');
+
+		const code = nextCode();
+		const table = await lobby(code);
+		send(table[0], { type: 'start' });
+		await waitFor(() => table[0].state!.stage === 'picking', 'picking');
+		const first = table[0].state!.guesserId!;
+
+		send(table[0], { type: 'abort-round' });
+		await waitFor(() => table[0].state!.guesserId !== first, 'second guesser');
+		const second = table[0].state!.guesserId!;
+
+		send(table[0], { type: 'abort-round' });
+		await waitFor(() => table[0].state!.guesserId !== second, 'third guesser');
+		const third = table[0].state!.guesserId!;
+
+		expect(new Set([first, second, third]).size).toBe(3);
+	});
+});
+
+describe('room housekeeping and alarms', () => {
+	it('does not broadcast or keep polling alarms when all players are connected', async () => {
+		const code = nextCode();
+		const clients = await lobby(code);
+		const room = env.ROOM.getByName(code);
+
+		await runInDurableObject(room, async (_instance, state) => {
+			expect(await state.storage.getAlarm()).toBeNull();
+		});
+
+		let broadcasts = 0;
+		clients[0].socket.addEventListener('message', (event) => {
+			const msg = JSON.parse(String(event.data)) as ServerMessage;
+			if (msg.type === 'state') broadcasts++;
+		});
+		await runDurableObjectAlarm(room);
+		await tick(50);
+		expect(broadcasts).toBe(0);
+	});
+
+	it('keeps an active room alive when one player left long ago but others left recently', async () => {
+		const code = nextCode();
+		const clients = await lobby(code);
+		send(clients[0], { type: 'start' });
+		await waitFor(() => clients[0].state!.stage === 'picking', 'picking');
+		for (const client of clients) client.socket.close();
+		await tick(50);
+
+		const room = env.ROOM.getByName(code);
+		const now = Date.now();
+		await runInDurableObject(room, (_instance, state) => {
+			state.storage.sql.exec(
+				'UPDATE players SET absent_since = ? WHERE id = ?',
+				now - 65 * 60_000,
+				'p1'
+			);
+			state.storage.sql.exec(
+				'UPDATE players SET absent_since = ? WHERE id = ?',
+				now - 5 * 60_000,
+				'p2'
+			);
+			state.storage.sql.exec(
+				'UPDATE players SET absent_since = ? WHERE id = ?',
+				now - 5 * 60_000,
+				'p3'
+			);
+		});
+		await runDurableObjectAlarm(room);
+
+		await runInDurableObject(room, (_instance, state) => {
+			const tables = state.storage.sql
+				.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '_cf_%'")
+				.toArray();
+			expect(tables.length).toBeGreaterThan(0);
+		});
+
+		await runInDurableObject(room, (_instance, state) => {
+			state.storage.sql.exec('UPDATE players SET absent_since = ?', now - 65 * 60_000);
+		});
+		await runDurableObjectAlarm(room);
+
+		await runInDurableObject(room, (_instance, state) => {
+			const tables = state.storage.sql
+				.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '_cf_%'")
+				.toArray();
+			expect(tables).toEqual([]);
+		});
 	});
 });
 
@@ -441,6 +626,10 @@ describe('asking whether a room is in use', () => {
 		const room = env.ROOM.getByName(code);
 		expect(await room.isOccupied()).toBe(false);
 		await runDurableObjectAlarm(room);
+
+		// Calling describe() after a sweep must still migrate cleanly.
+		const empty = await room.describe();
+		expect(empty.players).toEqual([]);
 
 		const ada = await join(code, 'p1', 'Ada');
 		expect(ada.errors).toEqual([]);

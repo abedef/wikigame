@@ -31,10 +31,25 @@ function isLocale(value: string): value is Locale {
 export function resolveLocale(header: string | null, chosen?: string | null): Locale {
 	if (chosen && isLocale(chosen)) return chosen;
 
-	for (const part of (header ?? '').split(',')) {
-		// "en-CA;q=0.9" -> "en-CA"
-		const tag = part.split(';')[0]!.trim().toLowerCase();
-		if (!tag) continue;
+	const entries = (header ?? '')
+		.split(',')
+		.map((part, index) => {
+			const [rawTag, ...params] = part.split(';');
+			const tag = (rawTag ?? '').trim().toLowerCase();
+			let q = 1;
+			for (const param of params) {
+				const [k, v] = param.split('=').map((s) => s.trim().toLowerCase());
+				if (k === 'q') {
+					const parsed = Number(v);
+					q = Number.isFinite(parsed) ? parsed : 0;
+				}
+			}
+			return { tag, q, index };
+		})
+		.filter((entry) => entry.tag && entry.q > 0)
+		.sort((a, b) => b.q - a.q || a.index - b.index);
+
+	for (const { tag } of entries) {
 		if (isLocale(tag)) return tag;
 		const base = tag.split('-')[0]!;
 		if (isLocale(base)) return base;

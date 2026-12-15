@@ -14,6 +14,8 @@
 	const text = t();
 
 	let editingName = $state(false);
+	let joining = $state(false);
+	let hosting = $state(false);
 	let changeButton = $state<HTMLButtonElement | null>(null);
 	const name = $derived(form?.name ?? data.session.name);
 </script>
@@ -51,7 +53,18 @@
 	<div class="border-line-soft mt-6 grid gap-4 border-t pt-6">
 		<div>
 			<label for="code" class="mb-2 block font-semibold">{text.landing.haveCode}</label>
-			<form method="POST" action="?/join" class="flex gap-2" use:enhance>
+			<form
+				method="POST"
+				action="?/join"
+				class="flex gap-2"
+				use:enhance={() => {
+					joining = true;
+					return async ({ update }) => {
+						joining = false;
+						await update();
+					};
+				}}
+			>
 				<input
 					id="code"
 					name="code"
@@ -69,7 +82,7 @@
 					rounded-xl border px-3 py-2 text-center text-lg font-semibold tracking-[0.4em] uppercase placeholder:text-base
 					placeholder:font-normal placeholder:tracking-normal focus-visible:outline-2"
 				/>
-				<Button type="submit">{text.landing.join}</Button>
+				<Button type="submit" disabled={joining}>{text.landing.join}</Button>
 			</form>
 			{#if form?.codeError}
 				<p id="code-error" role="alert" class="text-accent mt-2 text-sm">{form.codeError}</p>
@@ -82,8 +95,20 @@
 		</div>
 
 		<div>
-			<form method="POST" action="?/host" use:enhance>
-				<Button type="submit" variant="secondary" class="w-full">{text.landing.host}</Button>
+			<form
+				method="POST"
+				action="?/host"
+				use:enhance={() => {
+					hosting = true;
+					return async ({ update }) => {
+						hosting = false;
+						await update();
+					};
+				}}
+			>
+				<Button type="submit" variant="secondary" class="w-full" disabled={hosting}
+					>{text.landing.host}</Button
+				>
 			</form>
 			{#if form?.hostError}
 				<p role="alert" class="text-accent mt-2 text-sm">{form.hostError}</p>
@@ -98,9 +123,10 @@
 				action="?/name"
 				class="flex flex-wrap items-center gap-2"
 				use:enhance={() =>
-					async ({ update }) => {
-						editingName = false;
+					async ({ result, update }) => {
 						await update({ reset: false });
+						if (result.type === 'failure') return;
+						editingName = false;
 						// The form that had focus is gone; put it back where the person
 						// started rather than dropping it on the page.
 						await tick();

@@ -16,7 +16,7 @@ async function startGame(page: Page, baseURL: string) {
 
 	table = await seatBots(baseURL, code, 2);
 	await expect(page.getByText('Players (3)')).toBeVisible();
-	await readingTime.fill('12');
+	await readingTime.fill('15');
 	await readingTime.blur();
 
 	await page.getByRole('button', { name: "I'm ready" }).click();
@@ -78,11 +78,19 @@ test('the guesser can tell which players are pickable', async ({ page, baseURL }
 	expect(pickableBorder).not.toBe(ownBorder);
 });
 
-test('picking a player ends the round', async ({ page, baseURL }) => {
+test('picking a player takes a second tap to confirm and ends the round', async ({
+	page,
+	baseURL
+}) => {
 	await startGame(page, baseURL!);
 	await playUntilGuessing(page);
 
-	await page.getByTestId('players').locator('li > button').first().click();
+	const firstPick = page.getByTestId('players').locator('li > button').first();
+	await firstPick.click();
+	await expect(firstPick).toContainText('[confirm?]');
+	await expect(page.getByRole('heading', { name: 'Questioning' })).toBeVisible();
+
+	await firstPick.click();
 	await expect(page.getByRole('heading', { name: 'Reveal' })).toBeVisible();
 });
 

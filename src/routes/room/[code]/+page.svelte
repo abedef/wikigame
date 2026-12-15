@@ -29,9 +29,13 @@
 
 	let copied = $state(false);
 	async function copyInvite() {
-		await navigator.clipboard.writeText(location.href);
-		copied = true;
-		setTimeout(() => (copied = false), 1500);
+		try {
+			await navigator.clipboard.writeText(location.href);
+			copied = true;
+			setTimeout(() => (copied = false), 1500);
+		} catch {
+			// Clipboard write can fail in restricted contexts.
+		}
 	}
 
 	async function invite() {
@@ -83,10 +87,10 @@
 					onclick={invite}
 					class="text-accent -my-2 shrink-0 cursor-pointer py-2 text-sm underline underline-offset-4"
 				>
-					{shareable
-						? text.room.shareInvite
-						: copied
-							? text.room.inviteCopied
+					{copied
+						? text.room.inviteCopied
+						: shareable
+							? text.room.shareInvite
 							: text.room.copyInvite}
 				</button>
 			{/if}
