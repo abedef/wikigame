@@ -975,15 +975,15 @@ export class Room extends DurableObject<Env> {
 }
 
 const REFUSAL_TEXT: Record<ErrorCode, string> = {
-	'bad-token': 'Your player identity could not be verified.',
-	'room-full': `That room already has ${MAX_PLAYERS} players in it.`,
-	'game-in-progress': 'That game has already started.',
+	'bad-token': 'Session could not be verified.',
+	'room-full': `This room already has ${MAX_PLAYERS} players.`,
+	'game-in-progress': 'This game has already started.',
 	'not-host': 'Only the host can do that.',
 	'not-guesser': 'Only the guesser can do that.',
-	'not-enough-players': `You need at least ${MIN_PLAYERS} players.`,
-	'not-everyone-ready': 'Everyone has to be ready first.',
-	'no-rerolls-left': 'You have used all your redraws.',
-	'wikipedia-unavailable': 'Wikipedia is not answering right now.',
-	'bad-request': 'That request did not make sense.',
-	'server-error': 'Something went wrong on our end.'
+	'not-enough-players': `At least ${MIN_PLAYERS} players are needed.`,
+	'not-everyone-ready': 'Everyone must be ready first.',
+	'no-rerolls-left': 'No redraws remaining.',
+	'wikipedia-unavailable': 'Could not reach Wikipedia right now.',
+	'bad-request': 'Invalid request.',
+	'server-error': 'Something went wrong on the server.'
 };

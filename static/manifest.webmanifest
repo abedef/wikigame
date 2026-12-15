@@ -1,7 +1,7 @@
 {
 	"name": "[citation needed]",
 	"short_name": "[citation needed]",
-	"description": "A bluffing game played with Wikipedia articles. Everyone claims they read it; one of them did.",
+	"description": "A multiplayer bluffing game played with random Wikipedia articles.",
 	"start_url": "/",
 	"scope": "/",
 	"display": "standalone",

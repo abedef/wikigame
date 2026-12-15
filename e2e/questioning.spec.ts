@@ -19,8 +19,8 @@ async function startGame(page: Page, baseURL: string) {
 	await readingTime.fill('15');
 	await readingTime.blur();
 
-	await page.getByRole('button', { name: "I'm ready" }).click();
-	const start = page.getByRole('button', { name: 'Start the game' });
+	await page.getByRole('button', { name: 'Ready', exact: true }).click();
+	const start = page.getByRole('button', { name: 'Start game' });
 	await expect(start).toBeEnabled();
 	await start.click();
 }
@@ -31,16 +31,16 @@ async function startGame(page: Page, baseURL: string) {
  */
 async function playUntilGuessing(page: Page) {
 	for (let round = 0; round < 3; round++) {
-		const lock = page.getByRole('button', { name: 'Lock this in' });
+		const lock = page.getByRole('button', { name: 'Lock in' });
 		const sittingOut = page.getByText("You're the guesser this round.");
 		await expect(lock.or(sittingOut).first()).toBeVisible({ timeout: 30_000 });
 		if (await lock.isVisible()) await lock.click();
 
-		const done = page.getByRole('button', { name: "I'm done reading" });
+		const done = page.getByRole('button', { name: 'Done reading' });
 		if (await done.isVisible().catch(() => false)) await done.click();
 
-		const asking = page.getByText('Ask them anything you like.');
-		const next = page.getByRole('button', { name: /Start round \d|See the final scores/ });
+		const asking = page.getByText('Find the real reader');
+		const next = page.getByRole('button', { name: /Start round \d|View final scores/ });
 		await expect(asking.or(next).first()).toBeVisible({ timeout: 40_000 });
 		if (await asking.isVisible()) return;
 		await next.click();
@@ -98,21 +98,21 @@ test('the help dialog says what this player should be doing now', async ({ page,
 	await startGame(page, baseURL!);
 	await playUntilGuessing(page);
 
-	await page.getByRole('button', { name: 'What am I meant to be doing?' }).click();
+	await page.getByRole('button', { name: 'How to play' }).click();
 	// Named, so a screen reader announces what it is, and opened at the top.
-	const dialog = page.getByRole('dialog', { name: 'What am I meant to be doing?' });
+	const dialog = page.getByRole('dialog', { name: 'How to play' });
 	await expect(dialog).toBeVisible();
 	expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
 	// Guidance for the stage we are actually in, not a generic rules dump.
 	await expect(dialog).toContainText('Right now');
-	await expect(dialog).toContainText('Only one of them actually read this article');
+	await expect(dialog).toContainText('Only one player read this article');
 	await expect(dialog).toContainText('2 points');
 
 	// Read to the bottom and closed, it opens at the top again next time.
 	await dialog.evaluate((d) => d.scrollTo(0, d.scrollHeight));
-	await dialog.getByRole('button', { name: 'Got it' }).click();
+	await dialog.getByRole('button', { name: 'Close' }).click();
 	await expect(dialog).toBeHidden();
-	await page.getByRole('button', { name: 'What am I meant to be doing?' }).click();
+	await page.getByRole('button', { name: 'How to play' }).click();
 	await expect(dialog).toBeVisible();
 	expect(await dialog.evaluate((d) => d.scrollTop)).toBe(0);
 });

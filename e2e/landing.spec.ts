@@ -22,23 +22,23 @@ test.describe('the front page', () => {
 
 	test('turns a bad room code down without leaving the page', async ({ page }) => {
 		await page.goto('/');
-		await page.getByLabel('Got a room code?').fill('!!');
+		await page.getByLabel('Join a room').fill('!!');
 		await page.getByRole('button', { name: 'Join' }).click();
 
-		await expect(page.getByText('Room codes are four letters and numbers.')).toBeVisible();
+		await expect(page.getByText('Room codes are 4 letters or numbers.')).toBeVisible();
 		await expect(page).toHaveURL('/');
 		// Tied to the field it is about, so a screen reader says so on the field.
-		await expect(page.getByLabel('Got a room code?')).toHaveAttribute('aria-invalid', 'true');
+		await expect(page.getByLabel('Join a room')).toHaveAttribute('aria-invalid', 'true');
 	});
 
 	test('turns down a code nobody is playing in', async ({ page, baseURL }) => {
 		// Reserved, so the code is well formed, but nobody has sat down in it.
 		const code = await createRoom(baseURL!);
 		await page.goto('/');
-		await page.getByLabel('Got a room code?').fill(code);
+		await page.getByLabel('Join a room').fill(code);
 		await page.getByRole('button', { name: 'Join' }).click();
 
-		await expect(page.getByText(`Nobody is in room ${code}.`)).toBeVisible();
+		await expect(page.getByText(`Room ${code} wasn't found.`)).toBeVisible();
 		await expect(page).toHaveURL('/');
 	});
 
@@ -51,14 +51,14 @@ test.describe('the front page', () => {
 		await input.fill('\u200b\u200b');
 		await page.getByRole('button', { name: 'Save' }).click();
 
-		await expect(page.getByText('Names need at least one character.')).toBeVisible();
+		await expect(page.getByText('Enter a name.')).toBeVisible();
 		await expect(input).toBeVisible();
 		await expect(input).toHaveAttribute('aria-invalid', 'true');
 	});
 
 	test('hosting opens a room', async ({ page }) => {
 		await page.goto('/');
-		await page.getByRole('button', { name: 'Host a new game' }).click();
+		await page.getByRole('button', { name: 'Create a room' }).click();
 		await expect(page).toHaveURL(/\/room\/[A-Z0-9]{4}$/);
 		await expect(page.getByRole('heading', { name: 'Lobby' })).toBeVisible();
 	});
@@ -71,7 +71,7 @@ test.describe('the front page', () => {
 		try {
 			await page.goto('/');
 			// Codes get read out loud and typed back in lower case.
-			await page.getByLabel('Got a room code?').fill(code.toLowerCase());
+			await page.getByLabel('Join a room').fill(code.toLowerCase());
 			await page.getByRole('button', { name: 'Join' }).click();
 			await expect(page).toHaveURL(`/room/${code}`);
 		} finally {
@@ -85,16 +85,13 @@ test.describe('a page that is not there', () => {
 		const response = await page.goto('/nope');
 		expect(response?.status()).toBe(404);
 		await expect(page).toHaveTitle(/Page not found/);
-		await expect(page.getByRole('link', { name: 'Back to the start' })).toHaveAttribute(
-			'href',
-			'/'
-		);
+		await expect(page.getByRole('link', { name: 'Back to home' })).toHaveAttribute('href', '/');
 	});
 
 	test('tells someone who mistyped a room link what a code looks like', async ({ page }) => {
 		const response = await page.goto('/room/ZZ');
 		expect(response?.status()).toBe(404);
-		await expect(page.getByText('That is not a room code')).toBeVisible();
+		await expect(page.getByText('Invalid room code.')).toBeVisible();
 	});
 
 	test('sits where every other error page does', async ({ page }) => {

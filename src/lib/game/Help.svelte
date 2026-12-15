@@ -85,7 +85,7 @@
 				<span class="text-muted font-serif">{index + 1}.</span>
 				<span class="min-w-0 text-sm">
 					<span class="font-semibold">{step.title}</span>
-					<span class="text-muted"> — {step.body}</span>
+					<span class="text-muted mt-0.5 block">{step.body}</span>
 				</span>
 			</li>
 		{/each}

@@ -22,7 +22,9 @@
 		<PlayerList {connection} pickable />
 	</div>
 {:else}
-	<p class="mt-4 font-semibold">{text.questioning.answerLead}</p>
+	<p class="mt-4 font-semibold {connection.own.isReader ? 'text-accent' : ''}">
+		{connection.own.isReader ? text.questioning.readerLead : text.questioning.blufferLead}
+	</p>
 	<p class="text-muted mt-1 text-sm">
 		{connection.own.isReader ? text.questioning.readerBody : text.questioning.blufferBody}
 	</p>

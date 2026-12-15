@@ -38,8 +38,8 @@ async function startGame(page: Page, baseURL: string, readingSeconds = 15) {
 	await readingTime.fill(String(readingSeconds));
 	await readingTime.blur();
 
-	await page.getByRole('button', { name: "I'm ready" }).click();
-	const start = page.getByRole('button', { name: 'Start the game' });
+	await page.getByRole('button', { name: 'Ready', exact: true }).click();
+	const start = page.getByRole('button', { name: 'Start game' });
 	await expect(start).toBeEnabled();
 	await start.click();
 	return code;
@@ -51,7 +51,7 @@ async function startGame(page: Page, baseURL: string, readingSeconds = 15) {
  * guesser never gets one at all.
  */
 async function settle(page: Page) {
-	const lock = page.getByRole('button', { name: 'Lock this in' });
+	const lock = page.getByRole('button', { name: 'Lock in' });
 	const sittingOut = page.getByText("You're the guesser this round.");
 	await expect(lock.or(sittingOut).first()).toBeVisible({ timeout: 30_000 });
 	if (await lock.isVisible()) await lock.click();
@@ -62,12 +62,12 @@ async function settle(page: Page) {
  * round to pass the chair on if it landed on us.
  */
 async function settleAsGuessee(page: Page) {
-	const lock = page.getByRole('button', { name: 'Lock this in' });
+	const lock = page.getByRole('button', { name: 'Lock in' });
 	const sittingOut = page.getByText("You're the guesser this round.");
 	await expect(lock.or(sittingOut).first()).toBeVisible({ timeout: 30_000 });
 	if (await sittingOut.isVisible()) {
-		await page.getByRole('button', { name: 'Abandon this round and deal again' }).click();
-		await page.getByRole('button', { name: 'Press again to abandon this round' }).click();
+		await page.getByRole('button', { name: 'Restart round' }).click();
+		await page.getByRole('button', { name: 'Tap again to restart' }).click();
 		await expect(lock).toBeVisible({ timeout: 30_000 });
 	}
 }
@@ -78,7 +78,7 @@ async function settleAsGuessee(page: Page) {
  */
 async function resolveQuestioning(page: Page) {
 	await expect(page.getByRole('heading', { name: 'Questioning' })).toBeVisible({ timeout: 40_000 });
-	const ours = page.getByText('Ask them anything you like.');
+	const ours = page.getByText('Find the real reader');
 	if (await ours.isVisible().catch(() => false)) {
 		const target = page.getByTestId('players').locator('li > button').first();
 		await target.click();
@@ -95,34 +95,32 @@ test('a round runs from the lobby to the reveal', async ({ page, baseURL }) => {
 	await settle(page);
 
 	await expect(page.getByRole('heading', { name: 'Reading' })).toBeVisible({ timeout: 30_000 });
-	const done = page.getByRole('button', { name: "I'm done reading" });
+	const done = page.getByRole('button', { name: 'Done reading' });
 	if (await done.isVisible().catch(() => false)) await done.click();
 
 	await resolveQuestioning(page);
 
 	// The reveal names who read it and publishes the text.
 	await expect(page.getByRole('heading', { name: 'Reveal' })).toBeVisible({ timeout: 40_000 });
-	await expect(
-		page.getByRole('button', { name: /Start round 2|See the final scores/ })
-	).toBeVisible();
+	await expect(page.getByRole('button', { name: /Start round 2|View final scores/ })).toBeVisible();
 });
 
 test('everyone reads their own article, and can open it in place', async ({ page, baseURL }) => {
 	await startGame(page, baseURL!, 30);
 	await settleAsGuessee(page);
-	await page.getByRole('button', { name: 'Lock this in' }).click();
+	await page.getByRole('button', { name: 'Lock in' }).click();
 	await expect(page.getByRole('heading', { name: 'Reading' })).toBeVisible({ timeout: 30_000 });
 
 	// A guessee gets their own, in full, and can open the rest of it in place.
-	await expect(page.getByText("Here's your article. Read it!")).toBeVisible();
-	const open = page.getByRole('button', { name: 'Read the full article' });
+	await expect(page.getByText('Your article')).toBeVisible();
+	const open = page.getByRole('button', { name: 'Show full article' });
 	await expect(open).toBeVisible();
 
 	// It opens here rather than in a tab: an activity iframe cannot open one,
 	// and a reader who can follow links is reading something else.
 	await open.click();
 	await expect(page.locator('iframe')).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Close the article' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Hide full article' })).toBeVisible();
 });
 
 test('renaming in the lobby survives reloading the room', async ({ page, baseURL }) => {
@@ -130,7 +128,7 @@ test('renaming in the lobby survives reloading the room', async ({ page, baseURL
 	await page.goto(`/room/${code}`);
 	await expect(page.getByRole('heading', { name: 'Lobby' })).toBeVisible();
 
-	await page.getByRole('button', { name: 'Change your name' }).click();
+	await page.getByRole('button', { name: 'Change name' }).click();
 	await page.getByLabel('Your name').fill('Ada');
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.getByTestId('players')).toContainText('Ada');
@@ -144,7 +142,7 @@ test('the topic is a title only until the reveal publishes it', async ({ page, b
 	await startGame(page, baseURL!);
 	await settle(page);
 	await expect(page.getByRole('heading', { name: 'Reading' })).toBeVisible({ timeout: 30_000 });
-	const done = page.getByRole('button', { name: "I'm done reading" });
+	const done = page.getByRole('button', { name: 'Done reading' });
 	if (await done.isVisible().catch(() => false)) await done.click();
 
 	await expect(page.getByRole('heading', { name: 'Questioning' })).toBeVisible({ timeout: 40_000 });
@@ -171,9 +169,9 @@ test('abandoning a round takes a second press', async ({ page, baseURL }) => {
 
 	// Wait for a stage that waits on us, so the round does not move on between
 	// the two presses: our own picking, or our own questioning.
-	const lock = page.getByRole('button', { name: 'Lock this in' });
-	const asking = page.getByText('Ask them anything you like.');
-	const done = page.getByRole('button', { name: "I'm done reading" });
+	const lock = page.getByRole('button', { name: 'Lock in' });
+	const asking = page.getByText('Find the real reader');
+	const done = page.getByRole('button', { name: 'Done reading' });
 	await expect(lock.or(asking).or(done).first()).toBeVisible({ timeout: 40_000 });
 	if (await done.isVisible().catch(() => false)) await done.click();
 	await expect(lock.or(asking).first()).toBeVisible({ timeout: 40_000 });
@@ -181,8 +179,8 @@ test('abandoning a round takes a second press', async ({ page, baseURL }) => {
 	const bot = table!.bots[0];
 	const guesser = bot.state!.guesserId;
 
-	await page.getByRole('button', { name: 'Abandon this round and deal again' }).click();
-	const confirm = page.getByRole('button', { name: 'Press again to abandon this round' });
+	await page.getByRole('button', { name: 'Restart round' }).click();
+	const confirm = page.getByRole('button', { name: 'Tap again to restart' });
 	await expect(confirm).toBeVisible();
 	await page.waitForTimeout(500);
 	expect(bot.state!.guesserId, 'one press must not abandon the round').toBe(guesser);
@@ -198,7 +196,7 @@ test('a redraw shows it is working until the new article arrives', async ({ page
 	await setStubDelay(3000);
 	const redraw = page.getByRole('button', { name: /Redraw \(\d+ left\)/ });
 	await redraw.click();
-	const busy = page.getByRole('button', { name: 'Getting you an article…' });
+	const busy = page.getByRole('button', { name: 'Loading article…' });
 	await expect(busy).toBeDisabled();
 	await setStubDelay(0);
 	await expect(redraw).toBeEnabled({ timeout: 10_000 });
@@ -211,7 +209,7 @@ test('a redraw after one that failed still shows it is working', async ({ page, 
 	const redraw = page.getByRole('button', { name: /Redraw \(\d+ left\)/ });
 	await setStubFailing(true);
 	await redraw.click();
-	await expect(page.getByText('Wikipedia is not answering.')).toBeVisible();
+	await expect(page.getByText('Could not load an article from Wikipedia.')).toBeVisible();
 	await expect(redraw).toBeEnabled();
 	await setStubFailing(false);
 
@@ -220,7 +218,7 @@ test('a redraw after one that failed still shows it is working', async ({ page, 
 	// give the button back while the article is still on its way.
 	await setStubDelay(3000);
 	await redraw.click();
-	const busy = page.getByRole('button', { name: 'Getting you an article…' });
+	const busy = page.getByRole('button', { name: 'Loading article…' });
 	await expect(busy).toBeDisabled();
 	await page.waitForTimeout(1000);
 	await expect(busy).toBeDisabled();
@@ -233,17 +231,17 @@ test('a deal that is taking too long says how to get out of it', async ({ page, 
 	await startGame(page, baseURL!);
 
 	// The guesser is waiting on nobody's article, so make sure it is not us.
-	const dealing = page.getByText('Getting you an article…');
+	const dealing = page.getByText('Loading article…');
 	const sittingOut = page.getByText("You're the guesser this round.");
 	await expect(dealing.or(sittingOut).first()).toBeVisible();
 	if (await sittingOut.isVisible()) {
-		await page.getByRole('button', { name: 'Abandon this round and deal again' }).click();
-		await page.getByRole('button', { name: 'Press again to abandon this round' }).click();
+		await page.getByRole('button', { name: 'Restart round' }).click();
+		await page.getByRole('button', { name: 'Tap again to restart' }).click();
 		await expect(sittingOut).toBeHidden();
 	}
 
-	await expect(page.getByText('Getting you an article…')).toBeVisible();
+	await expect(page.getByText('Loading article…')).toBeVisible();
 	await expect(
-		page.getByText('Wikipedia is slow to answer. If nothing turns up, abandon the round below')
+		page.getByText('Wikipedia is taking a while. You can restart the round below.')
 	).toBeVisible({ timeout: 12_000 });
 });

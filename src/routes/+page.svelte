@@ -29,18 +29,8 @@
 	<div class="text-center">
 		<h1><Wordmark /></h1>
 		<p class="text-muted mt-3 font-serif">{text.meta.tagline}</p>
+		<p class="text-muted mt-1.5 text-xs">{text.meta.subtitle}</p>
 	</div>
-
-	<p class="border-line-soft mt-6 border-t pt-6 leading-relaxed">
-		{text.meta.needsBefore}
-		<!-- The marker has to stay welded to the word it annotates; on a narrow
-			     screen it otherwise wraps onto a line of its own and stops reading as
-			     a footnote at all. -->
-		<span class="whitespace-nowrap"
-			>{text.meta.needsLastWord}<sup class="text-accent ml-0.5 text-[0.7em]">{text.brand}</sup
-			></span
-		>
-	</p>
 
 	<!--
 		Joining comes first, and is the filled button. Room codes are built to be
@@ -186,6 +176,15 @@
 				</li>
 			{/each}
 		</ol>
-		<p class="text-muted mt-5 text-sm">{text.howItWorks.kicker}</p>
+		<div class="border-line-soft mt-5 border-t pt-4">
+			<h3 class="text-muted text-xs font-semibold tracking-widest uppercase">
+				{text.howItWorks.scoringHeading}
+			</h3>
+			<ul class="text-muted mt-2 grid gap-1 text-sm">
+				{#each text.scoring as line (line)}
+					<li>{line}</li>
+				{/each}
+			</ul>
+		</div>
 	</section>
 </Card>

@@ -21,7 +21,9 @@
 </script>
 
 <p class="text-lg font-bold">
-	{correct ? text.reveal.found(guesser?.name ?? '') : text.reveal.missed(named?.name ?? '')}
+	{correct
+		? text.reveal.found(guesser?.name ?? '')
+		: text.reveal.missed(named?.name ?? '', guesser?.name ?? '')}
 </p>
 <p class="text-muted mt-1 text-sm">
 	{correct
