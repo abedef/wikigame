@@ -33,11 +33,10 @@ export const GET: RequestHandler = async ({ params, url, setHeaders }) => {
 			"style-src 'self' 'unsafe-inline'",
 			"img-src 'self' data:",
 			"font-src 'self' data:",
-			"frame-ancestors 'self'",
+			"frame-ancestors 'self' https://discord.com https://*.discord.com https://*.discordsays.com",
 			"form-action 'none'",
 			"base-uri 'none'"
 		].join('; '),
-		'X-Frame-Options': 'SAMEORIGIN',
 		'Referrer-Policy': 'no-referrer',
 		// Article text is stable enough to keep for a round, and this is fetched
 		// once per reader per round.

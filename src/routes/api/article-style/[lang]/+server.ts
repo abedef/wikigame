@@ -25,9 +25,13 @@ export const GET: RequestHandler = async ({ params, setHeaders }) => {
 	if (!/^[a-z]{2,8}$/.test(params.lang)) throw error(400, 'Not a language.');
 	const userAgent = env.WIKIPEDIA_USER_AGENT || DEFAULT_USER_AGENT;
 
+	const deadline = AbortSignal.timeout(10_000);
 	const sheets = await Promise.all(
 		SHEETS(params.lang).map(async (url) => {
-			const response = await fetch(url, { headers: { 'User-Agent': userAgent } });
+			const response = await fetch(url, {
+				signal: deadline,
+				headers: { 'User-Agent': userAgent }
+			});
 			return response.ok ? response.text() : '';
 		})
 	);
@@ -35,7 +39,8 @@ export const GET: RequestHandler = async ({ params, setHeaders }) => {
 
 	setHeaders({
 		'Content-Type': 'text/css; charset=utf-8',
-		'Cache-Control': 'public, max-age=86400, immutable'
+		'Cache-Control': 'public, max-age=86400, immutable',
+		'X-Robots-Tag': 'noindex'
 	});
 	return new Response(sheets.join('\n'));
 };
