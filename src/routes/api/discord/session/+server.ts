@@ -1,13 +1,12 @@
 import { env } from '$env/dynamic/private';
 import { env as publicEnv } from '$env/dynamic/public';
 import {
-	displayName,
 	exchangeCode,
 	fetchDiscordUser,
-	playerIdForDiscordUser
+	playerIdForDiscordUser,
+	resolveDiscordName
 } from '$lib/server/discord';
 import { signPlayerId } from '$lib/server/identity';
-import { cleanName } from '$lib/names';
 import { json, error } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
@@ -44,7 +43,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		accessToken,
 		// The same shape the game server expects from a browser player.
 		token: await signPlayerId(playerIdForDiscordUser(user.id), env.SESSION_SECRET),
-		name: cleanName(displayName(user)),
+		name: resolveDiscordName(user),
 		avatarUrl: user.avatarUrl
 	});
 };

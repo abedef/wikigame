@@ -2,9 +2,13 @@
 	import { t } from '$lib/i18n';
 	import Button from '$lib/Button.svelte';
 	import type { GameConnection } from '$lib/game-connection.svelte';
+	import ArticleFrame from './ArticleFrame.svelte';
 	import ArticleHeading from './ArticleHeading.svelte';
 
-	let { connection }: { connection: GameConnection } = $props();
+	let {
+		connection,
+		openExternal
+	}: { connection: GameConnection; openExternal?: (url: string) => void } = $props();
 
 	const text = t();
 	const room = $derived(connection.state);
@@ -27,9 +31,10 @@
 
 {#if article}
 	<div class="mt-4">
-		<ArticleHeading {article} href={article.url} />
+		<ArticleHeading {article} href={article.url} {openExternal} />
 	</div>
 	<p class="mt-4 leading-relaxed">{article.extract}</p>
+	<ArticleFrame title={article.title} />
 {/if}
 
 {#if connection.isHost}

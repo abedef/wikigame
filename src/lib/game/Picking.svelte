@@ -28,10 +28,11 @@
 	// Primitives, so the effects below rerun when these change and not on every
 	// state message, which arrive for anybody's progress.
 	const candidateTitle = $derived(own.candidate?.title);
-	const waitingForDeal = $derived(!connection.isGuesser && !own.lockedIn && !own.candidate);
+	const waitingForDeal = $derived(room?.dealing ?? false);
 
 	let drawTimer: ReturnType<typeof setTimeout> | undefined;
 	function redraw() {
+		if (connection.status !== 'open') return;
 		drawing = true;
 		connection.send({ type: 'reroll' });
 		clearTimeout(drawTimer);
@@ -43,12 +44,16 @@
 		void candidateTitle;
 		void connection.status;
 		drawing = false;
+		clearTimeout(drawTimer);
 	});
 	// Only an error arriving gives the button back. The redraw's own state
 	// message clears any earlier error before the new article is in, and that
 	// clearing must not count.
 	$effect(() => {
-		if (connection.error) drawing = false;
+		if (connection.error) {
+			drawing = false;
+			clearTimeout(drawTimer);
+		}
 	});
 
 	/**
@@ -69,6 +74,11 @@
 	<p class="font-semibold">{text.picking.guesserLead}</p>
 	<p class="text-muted mt-2">{text.picking.guesserBody}</p>
 	<p class="text-muted mt-4 text-sm">{text.picking.settled(settled, total)}</p>
+	{#if waitingForDeal && slow}
+		<p class="text-muted mt-2 text-sm">
+			{connection.isHost ? text.picking.slowDealHost : text.picking.slowDeal(hostName)}
+		</p>
+	{/if}
 {:else if own.lockedIn}
 	<p class="font-semibold">{text.picking.lockedIn}</p>
 	<p class="text-muted mt-2">{text.picking.waitingOthers(settled, total)}</p>
@@ -78,7 +88,11 @@
 		<ArticleHeading article={own.candidate} />
 	</div>
 	<div class="mt-4 grid gap-2 sm:grid-cols-2">
-		<Button variant="secondary" disabled={own.rerollsLeft === 0 || drawing} onclick={redraw}>
+		<Button
+			variant="secondary"
+			disabled={own.rerollsLeft === 0 || drawing || connection.status !== 'open'}
+			onclick={redraw}
+		>
 			{drawing
 				? text.picking.drawing
 				: own.rerollsLeft > 0

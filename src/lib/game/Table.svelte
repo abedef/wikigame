@@ -27,7 +27,8 @@
 		connection,
 		eyebrow,
 		actions,
-		beneathHeading
+		beneathHeading,
+		openExternal
 	}: {
 		connection: GameConnection;
 		/** The small line above the stage heading. */
@@ -36,6 +37,8 @@
 		actions?: Snippet;
 		/** Anything belonging under it, like the website's room code. */
 		beneathHeading?: Snippet;
+		/** Opens an external URL from environments where target="_blank" is blocked (Discord). */
+		openExternal?: (url: string) => void;
 	} = $props();
 
 	const text = t();
@@ -132,7 +135,7 @@
 			{:else if room.stage === 'questioning'}
 				<Questioning {connection} />
 			{:else if room.stage === 'reveal'}
-				<Reveal {connection} />
+				<Reveal {connection} {openExternal} />
 			{:else if room.stage === 'finished'}
 				<Finished {connection} />
 			{/if}

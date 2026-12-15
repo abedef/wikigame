@@ -2,6 +2,7 @@
 	import Button from '$lib/Button.svelte';
 	import type { GameConnection } from '$lib/game-connection.svelte';
 	import { t } from '$lib/i18n';
+	import ArticleFrame from './ArticleFrame.svelte';
 	import ArticleHeading from './ArticleHeading.svelte';
 
 	let { connection }: { connection: GameConnection } = $props();
@@ -18,15 +19,15 @@
 
 	// The server sends how long was left when it sent the state; run it on from
 	// there locally rather than trusting the two clocks to agree.
-	let expanded = $state(false);
-
 	let now = $state(Date.now());
 	$effect(() => {
 		const tick = setInterval(() => (now = Date.now()), 250);
 		return () => clearInterval(tick);
 	});
 
-	const msLeft = $derived(Math.max(0, (room?.readingMsLeft ?? 0) - (now - connection.receivedAt)));
+	const msLeft = $derived(
+		Math.max(0, (room?.readingMsLeft ?? 0) - Math.max(0, now - connection.receivedAt))
+	);
 	const secondsLeft = $derived(Math.ceil(msLeft / 1000));
 	const fraction = $derived(
 		room?.settings.readingSeconds ? msLeft / (room.settings.readingSeconds * 1000) : 0
@@ -60,30 +61,7 @@
 	<ArticleHeading article={reading} />
 	<p class="mt-4 leading-relaxed">{reading.extract}</p>
 
-	<!--
-		The rest of the article, served from our own origin with the links taken
-		out. It is read here rather than opened in a tab for two reasons: an
-		activity iframe cannot open one, and a reader who can follow links is
-		reading something other than the article everyone else will be asked
-		about. The sandbox grants neither scripts nor navigation, so the copy is
-		inert whatever the markup happens to contain.
-	-->
-	<button
-		type="button"
-		class="text-accent mt-2 cursor-pointer py-2 text-sm font-semibold underline underline-offset-4"
-		onclick={() => (expanded = !expanded)}
-	>
-		{expanded ? text.reading.closeFull : text.reading.openFull}
-	</button>
-	{#if expanded}
-		<iframe
-			title={reading.title}
-			src="/api/article/{encodeURIComponent(reading.title)}"
-			sandbox=""
-			referrerpolicy="no-referrer"
-			class="border-line-soft mt-3 h-[55vh] w-full rounded-xl border bg-white dark:bg-transparent"
-		></iframe>
-	{/if}
+	<ArticleFrame title={reading.title} />
 
 	<div class="mt-6">
 		{#if done}

@@ -267,6 +267,7 @@ export const en = {
 		choosing: 'Choosing',
 		lockedIn: 'Locked in',
 		pick: '[pick]',
+		confirmPick: '[confirm?]',
 		reading: 'Reading',
 		doneReading: 'Done'
 	},
@@ -284,7 +285,8 @@ export const en = {
 	discord: {
 		noClientId: 'This build has no Discord client id, so the activity cannot start.',
 		authFailed: 'Discord would not confirm who you are. Try relaunching the activity.',
-		couldNotStart: 'The activity could not start. Close it and launch it again.'
+		couldNotStart: 'The activity could not start. Close it and launch it again.',
+		tryAgain: 'Try again'
 	},
 
 	errors

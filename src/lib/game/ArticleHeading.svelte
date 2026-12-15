@@ -1,7 +1,15 @@
 <script lang="ts">
 	import type { ArticleCard } from '$lib/protocol';
 
-	let { article, href = null }: { article: ArticleCard; href?: string | null } = $props();
+	let {
+		article,
+		href = null,
+		openExternal
+	}: {
+		article: ArticleCard;
+		href?: string | null;
+		openExternal?: (url: string) => void;
+	} = $props();
 </script>
 
 <div class="border-line bg-surface rounded-xl border p-4">
@@ -15,6 +23,12 @@
 				{href}
 				target="_blank"
 				rel="noreferrer"
+				onclick={openExternal
+					? (event) => {
+							event.preventDefault();
+							openExternal(href);
+						}
+					: undefined}
 				class="decoration-accent font-serif text-2xl break-words underline underline-offset-4"
 			>
 				{article.title}
