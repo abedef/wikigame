@@ -151,6 +151,7 @@ export const en = {
 				: plural.select(total - settled) === 'one'
 					? 'Waiting on 1 player.'
 					: `Waiting on ${total - settled} players.`,
+		everyoneAway: 'Everyone else is away. The round will continue when someone comes back.',
 		lockedIn: 'Article locked in',
 		waitingOthers: (settled: number, total: number) =>
 			settled === total ? 'Everyone is locked in.' : `${settled} of ${total} players locked in.`,

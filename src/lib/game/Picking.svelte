@@ -9,13 +9,13 @@
 	const text = t();
 	const room = $derived(connection.state);
 	const own = $derived(connection.own);
-	const settled = $derived(
-		(room?.players ?? []).filter((player) => player.id !== room?.guesserId && player.lockedIn)
-			.length
+	// Only players who are here: the server does not wait for anybody else, so
+	// counting them would report a wait that is not happening.
+	const picking = $derived(
+		(room?.players ?? []).filter((player) => player.id !== room?.guesserId && player.connected)
 	);
-	const total = $derived(
-		(room?.players ?? []).filter((player) => player.id !== room?.guesserId).length
-	);
+	const settled = $derived(picking.filter((player) => player.lockedIn).length);
+	const total = $derived(picking.length);
 	const hostName = $derived(room?.players.find((player) => player.isHost)?.name ?? '');
 
 	/**
@@ -73,8 +73,12 @@
 {#if connection.isGuesser}
 	<p class="font-semibold">{text.picking.guesserLead}</p>
 	<p class="text-muted mt-2">{text.picking.guesserBody}</p>
-	<p class="text-muted mt-4 text-sm">{text.picking.settled(settled, total)}</p>
-	{#if waitingForDeal && slow}
+	<!-- With nobody here to pick, the round cannot move until somebody is back,
+	     and restarting it would only deal to the same empty seats. -->
+	<p class="text-muted mt-4 text-sm">
+		{total === 0 ? text.picking.everyoneAway : text.picking.settled(settled, total)}
+	</p>
+	{#if waitingForDeal && slow && total > 0}
 		<p class="text-muted mt-2 text-sm">
 			{connection.isHost ? text.picking.slowDealHost : text.picking.slowDeal(hostName)}
 		</p>

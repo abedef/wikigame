@@ -226,6 +226,34 @@ test('a redraw after one that failed still shows it is working', async ({ page, 
 	await expect(redraw).toBeEnabled({ timeout: 10_000 });
 });
 
+test('picking counts only the players who are still here', async ({ page, baseURL }) => {
+	// Nothing is dealt, so the bots stay unsettled for as long as this takes.
+	await setStubDelay(20_000);
+	await startGame(page, baseURL!);
+
+	// Pass the chair on until it is ours: the guesser is the one left behind
+	// when everybody who was picking has gone.
+	const sittingOut = page.getByText("You're the guesser this round.");
+	const dealing = page.getByText('Loading article…');
+	const bot = table!.bots[0];
+	await expect(dealing.or(sittingOut).first()).toBeVisible();
+	for (let i = 0; i < 2 && !(await sittingOut.isVisible()); i++) {
+		const guesser = bot.state!.guesserId;
+		await page.getByRole('button', { name: 'Restart round' }).click();
+		await page.getByRole('button', { name: 'Tap again to restart' }).click();
+		await expect.poll(() => bot.state!.guesserId).not.toBe(guesser);
+		await expect(dealing.or(sittingOut).first()).toBeVisible();
+	}
+	await expect(sittingOut).toBeVisible();
+
+	await expect(page.getByText('Waiting on 2 players.')).toBeVisible();
+	table!.bots[0].close();
+	await expect(page.getByText('Waiting on 1 player.')).toBeVisible();
+	table!.bots[1].close();
+	await expect(page.getByText('Everyone else is away.')).toBeVisible();
+	await expect(page.getByText('Everyone is locked in.')).toBeHidden();
+});
+
 test('a deal that is taking too long says how to get out of it', async ({ page, baseURL }) => {
 	await setStubDelay(20_000);
 	await startGame(page, baseURL!);
