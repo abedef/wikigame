@@ -420,6 +420,9 @@ export class Room extends DurableObject<Env> {
 		this.refreshPresence();
 		this.ensureHost();
 		this.broadcast();
+		// Somebody who locked in and then dropped can come back to find everyone
+		// else gone. They have nothing left to press, so this is what moves on.
+		await this.maybeBeginReading();
 		await this.rescheduleAlarm();
 
 		return new Response(null, { status: 101, webSocket: pair[0] });

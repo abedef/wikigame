@@ -454,6 +454,33 @@ describe('reading and round recovery edge cases', () => {
 		await waitFor(() => clients[0].state!.stage === 'questioning', 'questioning');
 	});
 
+	it('starts reading when a locked-in guessee comes back to a table with nobody left picking', async () => {
+		const code = nextCode();
+		const clients = await lobby(code);
+		send(clients[0], { type: 'start' });
+		await waitFor(() => clients[0].state!.stage === 'picking', 'picking');
+		const guesser = clients.find((c) => c.id === clients[0].state!.guesserId)!;
+		const [settled, undecided] = clients.filter((c) => c !== guesser);
+		await waitFor(() => !!settled.own!.candidate, 'deal');
+		send(settled, { type: 'lock-in' });
+		await waitFor(
+			() => guesser.state!.players.find((p) => p.id === settled.id)!.lockedIn,
+			'the lock-in'
+		);
+
+		settled.socket.close();
+		undecided.socket.close();
+		await waitFor(
+			() => guesser.state!.players.filter((p) => p.connected).length === 1,
+			'both guessees to leave'
+		);
+		expect(guesser.state!.stage).toBe('picking');
+
+		// They have nothing left to press, so coming back has to be enough.
+		await join(code, settled.id, 'Back');
+		await waitFor(() => guesser.state!.stage === 'reading', 'reading');
+	});
+
 	it('ignores abort-round during reveal and rotates the guesser across players', async () => {
 		const { clients, guesser, reader } = await playToQuestioning(nextCode());
 		send(guesser, { type: 'guess', playerId: reader.id });
